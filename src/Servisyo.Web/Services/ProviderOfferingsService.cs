@@ -31,7 +31,7 @@ public class ProviderOfferingsService : IProviderOfferingsService
 {
     public const int MaxNameLength = 100;
     public const int MaxDescriptionLength = 255;
-    public const decimal MaxPrice = 99_999_999.99m;          // the database column is DECIMAL(10,2)
+    public const decimal MaxPrice = 99_999_999.99m;          // as before v2.13 (PRICE was DECIMAL(10,2); now MONEY)
 
     private readonly ServisyoDbContext _db;
     private readonly ILogger<ProviderOfferingsService> _logger;
@@ -328,7 +328,7 @@ public class ProviderOfferingsService : IProviderOfferingsService
             if (!usable) errors["CategoryId"] = "That category is not available. Choose another one.";
         }
 
-        // ---- price: 0 or more, at most 2 decimals, fits DECIMAL(10,2) ----
+        // ---- price: 0 or more, at most 2 decimals (CK_SERVICES_PRICE, database v2.13), at most MaxPrice ----
         decimal price = 0;
         if (priceIn is null)
             errors["Price"] = "Enter a price, for example 800.";

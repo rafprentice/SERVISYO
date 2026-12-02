@@ -106,6 +106,12 @@ public class ProviderDashboardViewModel
     public decimal? AvgRating { get; set; }
     public int ReviewCount { get; set; }
 
+    /// Sum of TOTAL_FEE of this provider's Completed bookings completed this week (Monday 12:00 AM to Sunday
+    /// 11:59 PM, Philippine time). Worked out each time the page is drawn; nothing is stored or deleted.
+    public decimal WeeklyRevenue { get; set; }
+    /// Seconds until Monday 12:00 AM, when the total starts again from ₱0 (the open page redraws itself then).
+    public int WeeklyRevenueResetInSeconds { get; set; }
+
     public IReadOnlyList<AttentionItemViewModel> Attention { get; set; } = Array.Empty<AttentionItemViewModel>();
     public IReadOnlyList<ProviderJobViewModel> RecentRequests { get; set; } = Array.Empty<ProviderJobViewModel>();
     public IReadOnlyList<ScheduleItemViewModel> Today { get; set; } = Array.Empty<ScheduleItemViewModel>();

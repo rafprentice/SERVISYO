@@ -172,6 +172,13 @@ a.sv-side__link:hover { background: var(--color-surface-soft); color: var(--colo
 .sv-metric__value { font: 700 1.625rem/1.2 var(--font-display); color: var(--color-primary); }
 .sv-metric__title { margin-top: 4px; font-size: .8125rem; font-weight: 600; }
 .sv-metric__sub { font-size: .6875rem; color: var(--color-text-muted); }
+/* Provider dashboard: 5 cards (Weekly Revenue added). 5 in a row on wide screens, 2 on tablets, 1 on phones. */
+.sv-metrics.sv-metrics--5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.sv-metrics--5 .sv-metric { min-width: 0; container-type: inline-size; }
+/* the same size as the other cards; only on a narrow card does a long amount (₱12,345.50) shrink a little to fit */
+.sv-metrics--5 .sv-metric__value { font-size: min(1.625rem, 17cqi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1199px) { .sv-metrics.sv-metrics--5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .sv-metrics.sv-metrics--5 { grid-template-columns: minmax(0, 1fr); } }
 
 .sv-panel__head--soft { background: #F8FAFC; border-radius: 8px 8px 0 0; }
 .sv-attn { margin-bottom: 20px; }

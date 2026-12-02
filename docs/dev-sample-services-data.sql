@@ -45,7 +45,7 @@ DECLARE @CategoryId INT = (SELECT CATEGORY_ID FROM SERVICE_CATEGORIES WHERE CATE
 IF NOT EXISTS (SELECT 1 FROM PROVIDER_CATEGORIES WHERE PROVIDER_ID = @ProviderId AND CATEGORY_ID = @CategoryId)
     INSERT INTO PROVIDER_CATEGORIES (PROVIDER_ID, CATEGORY_ID) VALUES (@ProviderId, @CategoryId);
 
-DECLARE @Sample TABLE (Name NVARCHAR(100), Descr NVARCHAR(255), Price DECIMAL(10,2), Minutes INT, IsActive BIT, Sort INT);
+DECLARE @Sample TABLE (Name NVARCHAR(100), Descr NVARCHAR(255), Price MONEY, Minutes INT, IsActive BIT, Sort INT);
 INSERT INTO @Sample VALUES
     (N'Pipe Repair',          N'Fix leaking or burst pipes, both residential and commercial.', 800,  120, 1, 1),
     (N'Fixture Install',      N'Install faucets, shower heads, and other bathroom fixtures.',  600,  90,  1, 2),

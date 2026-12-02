@@ -459,9 +459,9 @@ public class CompletionProofTests
     public void TheDesignFile_IsOnV211_WithTheSameSql()
     {
         var design = File.ReadAllText(Path.Combine(RepoRoot(), "docs", "sql", "DatabaseDesign-v2.sql")).Replace("\r\n", "\n");
-        Assert.Contains("DATABASE DESIGN v2.12", design);
+        Assert.Matches(@"DATABASE DESIGN v2\.\d+", design);   // the newest version itself: MoneyColumnsTests
         Assert.Contains("WHAT CHANGED IN v2.11 (EF migration \"BookingCompletionProof\")", design);
-        Assert.Contains("MigrationId LIKE N'%[_]StartWindow'", design);
+        Assert.Matches(@"MigrationId LIKE N'%\[_\]\w+'", design);   // PART 0: the newest migration itself: MoneyColumnsTests
         Assert.Contains("CONSTRAINT CK_BOOKINGS_COMPLETION CHECK (" + ServisyoDbContext.BookingCompletionCheck + ")", design);
         Assert.Contains("COMPLETION_MESSAGE           NVARCHAR(1000)  NULL", design);
         Assert.Contains("COMPLETION_PHOTO_URL         NVARCHAR(500)   NULL", design);
@@ -484,7 +484,7 @@ public class CompletionProofTests
                                    "AddColumn BOOKINGS COMPLETION_PHOTO_URL", "AddCheckConstraint BOOKINGS CK_BOOKINGS_COMPLETION" })
             Assert.Contains(op, add);
         var deploy = File.ReadAllText(Path.Combine(root, "tools", "make-monster-deploy.ps1"));
-        Assert.Contains("$Latest = \"StartWindow\"", deploy);
+        Assert.Matches(@"\$Latest = ""\w+""", deploy);   // the newest step itself: MoneyColumnsTests
         Assert.Contains("\"wwwroot\\uploads\"", deploy);                                // proof photos online are never overwritten
     }
 

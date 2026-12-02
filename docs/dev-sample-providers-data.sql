@@ -67,7 +67,7 @@ JOIN SERVICE_CATEGORIES c ON c.CATEGORY_NAME = d.Category
 WHERE NOT EXISTS (SELECT 1 FROM PROVIDER_CATEGORIES pc WHERE pc.PROVIDER_ID = p.PROVIDER_ID AND pc.CATEGORY_ID = c.CATEGORY_ID);
 
 -- 4 sample services for each APPROVED provider
-DECLARE @Svc TABLE (Email NVARCHAR(155), Category NVARCHAR(100), Name NVARCHAR(100), Price DECIMAL(10,2), Minutes INT);
+DECLARE @Svc TABLE (Email NVARCHAR(155), Category NVARCHAR(100), Name NVARCHAR(100), Price MONEY, Minutes INT);
 INSERT INTO @Svc VALUES
     (N'dev.marco@servisyo.test',  N'Plumbing', N'Pipe Repair',                850,  120),
     (N'dev.marco@servisyo.test',  N'Plumbing', N'Fixture Install',            700,  90),

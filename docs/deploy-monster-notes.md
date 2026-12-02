@@ -1,15 +1,15 @@
-# Deploy to MonsterASP (database v2.12)
+# Deploy to MonsterASP (database v2.13)
 
 The online database must be updated **before** the new website files go up: the new code reads the column
 `PROVIDER_UNAVAILABLE_DATES.APPROVED_BY_ACTION_ID` (v2.4), which the old database does not have.
 
-Before you start: on the laptop, the newest database script (now `tools\add-start-window.ps1`, v2.12) ended with
+Before you start: on the laptop, the newest database script (now `tools\add-money-columns.ps1`, v2.13) ended with
 DONE, the site works with `dotnet run`, and the code is committed and pushed.
 
 Monster may be several steps behind the laptop (each step is one EF migration). For example, in November 2026 it
 still needed v2.1 to v2.6; after that deploy it still needs v2.7 (day-off requests), v2.8 (name change requests),
-v2.9 (inactive accounts), v2.10 (the System Logs standard format), v2.11 (completion proof) and v2.12 (the start
-window of "Mark In Progress" and the provider no-show).
+v2.9 (inactive accounts), v2.10 (the System Logs standard format), v2.11 (completion proof), v2.12 (the start
+window of "Mark In Progress" and the provider no-show) and v2.13 (every peso amount is MONEY).
 The file imports every missing step in date order.
 
 ## 1. Make the files (laptop)
@@ -91,6 +91,8 @@ Do not delete anything else: the `uploads` folder (profile photos and proof phot
   their time without a start are cancelled as **provider no-shows** (a test e-wallet payment becomes Refunded). The
   read-only check above lists how many there are (INFO line) before you import. Admin → System Logs shows one
   *"System updated Booking #N: status 'Accepted' -> 'Cancelled' (Provider No-Show ...)"* line for each.
+- **Provider → My Services** (v2.13): prices look the same as before (₱650, ₱850.50); add or edit a price, book it,
+  and the booking total is right. In SSMS, `PRICE`, `PRICE_SNAPSHOT`, `TOTAL_FEE` and `BASE_FEE` show `money`.
 - **Monster → Logs:** no new errors.
 
 ## The inactive-account clean-up (v2.9)

@@ -214,9 +214,9 @@ public class AuditStandardTests
     {
         var root = RepoRoot();
         var design = File.ReadAllText(Path.Combine(root, "docs", "sql", "DatabaseDesign-v2.sql")).Replace("\r\n", "\n");
-        Assert.Contains("DATABASE DESIGN v2.12", design);                         // later versions came after (v2.12 is the newest)
+        Assert.Matches(@"DATABASE DESIGN v2\.\d+", design);   // the newest version itself: MoneyColumnsTests
         Assert.Contains("WHAT CHANGED IN v2.10 (EF migration \"AuditStandard\")", design);
-        Assert.Contains("MigrationId LIKE N'%[_]StartWindow'", design);    // PART 0: the newest migration (v2.12)
+        Assert.Matches(@"MigrationId LIKE N'%\[_\]\w+'", design);   // PART 0: the newest migration itself: MoneyColumnsTests
         Assert.Contains("CONSTRAINT CK_SYSTEM_LOGS_ACTION_TYPE CHECK (" + AuditActionType.Check + ")", design);
         Assert.Contains("CREATE INDEX IX_SYSTEM_LOGS_ACTION_TYPE_CREATED_AT ON SYSTEM_LOGS (ACTION_TYPE, CREATED_AT);", design);
         Assert.Contains("CREATE INDEX IX_SYSTEM_LOGS_USER_ID_CREATED_AT ON SYSTEM_LOGS (USER_ID, CREATED_AT);", design);
@@ -243,7 +243,7 @@ public class AuditStandardTests
                                    "CreateIndex SYSTEM_LOGS IX_SYSTEM_LOGS_USER_ID_CREATED_AT", "AddCheckConstraint SYSTEM_LOGS CK_SYSTEM_LOGS_ACTION_TYPE" })
             Assert.Contains(op, add);
         var deploy = File.ReadAllText(Path.Combine(root, "tools", "make-monster-deploy.ps1"));
-        Assert.Contains("$Latest = \"StartWindow\"", deploy);         // v2.12 is the newest now
+        Assert.Matches(@"\$Latest = ""\w+""", deploy);   // the newest step itself: MoneyColumnsTests
     }
 }
 

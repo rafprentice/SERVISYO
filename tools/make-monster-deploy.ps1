@@ -23,7 +23,7 @@ $Server = "(localdb)\MSSQLLocalDB"
 $Main = "SERVISYO"
 $Web = "src\Servisyo.Web"
 $MigDir = "$Web\Migrations"
-$Latest = "StartWindow"   # database v2.12 (tools\add-start-window.ps1)
+$Latest = "MoneyColumns"  # database v2.13 (tools\add-money-columns.ps1)
 
 function Conn([string]$db) { "Server=$Server;Database=$db;Trusted_Connection=True;TrustServerCertificate=True" }
 function Say([string]$text) { Write-Host ""; Write-Host "== $text" -ForegroundColor Cyan }

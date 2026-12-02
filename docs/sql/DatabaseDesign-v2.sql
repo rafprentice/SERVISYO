@@ -1,6 +1,6 @@
 /* =====================================================================================================
    SERVISYO - Cebu-Based Service Provider Booking Platform            Group 3 | Microsoft SQL Server
-   DATABASE DESIGN v2.12  (improved version of DatabaseDesign.sql)
+   DATABASE DESIGN v2.13  (improved version of DatabaseDesign.sql)
 
    CONTENTS
      PART 0  Safety checks (run on the SERVISYO database, after "dotnet ef database update")
@@ -23,9 +23,10 @@
        (PART 1), fn_AuditValue / fn_AuditActor (PART 2) and the 10 audit triggers (PART 5), "BookingCompletionProof"
        (v2.11) three BOOKINGS columns and their CHECK (PART 1) and trg_Bookings_Audit v2.11 (PART 5), "StartWindow" (v2.12)
        four BOOKINGS columns (two calculated) and their CHECK (PART 1), usp_UpdateBookingStatus, usp_GetNotifications and
-       usp_GetBookingsNeedingAttention v2.12 (PART 4), trg_Bookings_StatusFlow and trg_Bookings_Audit v2.12 (PART 5):
-       the SAME SQL, so both ways give the same result. Running this whole file again is safe: every object is
-       CREATE OR ALTER, and PART 0 stops if a different object with the same name already exists.
+       usp_GetBookingsNeedingAttention v2.12 (PART 4), trg_Bookings_StatusFlow and trg_Bookings_Audit v2.12 (PART 5),
+       "MoneyColumns" (v2.13) every peso amount as MONEY with its CHECK (PART 1) and the five procedures that keep a
+       peso amount (PART 4): the SAME SQL, so both ways give the same result. Running this whole file again is safe:
+       every object is CREATE OR ALTER, and PART 0 stops if a different object with the same name already exists.
      - PART 1 is not executed (the tables already exist and belong to the EF migrations); it is here so the
        complete design is in one place for the documentation and the ERD.
      - Open in SSMS, connect to (localdb)\MSSQLLocalDB, choose the SERVISYO database, press Execute (F5).
@@ -229,6 +230,27 @@
        customer and the provider about a no-show (and no longer calls it "cancelled by the customer");
        usp_GetBookingsNeedingAttention v2.12 adds the late starts and no-shows of the last 7 days (LateStartCount,
        NoShowCount: the admin dashboard shows them on their own row).
+
+   WHAT CHANGED IN v2.13 (EF migration "MoneyColumns") - every peso amount is MONEY, as in the ERD
+     - SERVICES.PRICE, BOOKING_SERVICES.PRICE_SNAPSHOT and BOOKINGS.TOTAL_FEE (NOT NULL) and SERVICE_PROVIDERS.BASE_FEE
+       (NULL) are MONEY (they were DECIMAL(10,2)). No amount changed: 650.00 stays 650.00.
+     - MONEY keeps 4 decimals (DECIMAL(10,2) kept 2), so every CHECK also says "at most 2 decimals" (centavos):
+       CK_SERVICES_PRICE, CK_BOOKINGS_FEE and CK_PROVIDERS_COUNTS changed, CK_BOOKING_SERVICES_PRICE is new:
+         [PRICE] >= 0 AND [PRICE] = ROUND([PRICE], 2)
+     - The fees are MONEY too: TOTAL_FEE is the sum of the booked prices (PRICE_SNAPSHOT), so an INT would drop the
+       centavos (650.50 + 200 = 850.50, not 850).
+     - No procedure keeps a peso amount in a DECIMAL: usp_RegisterProvider (@BaseFee), usp_AddService (@Price),
+       usp_CreateBooking (@Chosen, @Total), usp_ApproveAndPay (@Fee) and usp_GetMonthlyReport (@Revenue, @Fees) use
+       MONEY. The two that take a typed amount round it to centavos first, as their old DECIMAL(12,2) parameters did
+       (usp_AddService @Price = 850.505 keeps 850.51).
+     - Not money, so still DECIMAL: AVG_RATING DECIMAL(2,1) (a rating 0.0 - 5.0), and the report's percentages
+       (@PlatformFeePercent DECIMAL(5,2), the share DECIMAL(5,1)).
+     - MONEY can round when two MONEY values are multiplied or divided; SERVISYO only adds amounts up, and the
+       report's platform fee is MONEY x a DECIMAL percentage, which SQL Server works out as DECIMAL.
+     - A GO now follows PART 1, so running this file no longer saves the table list (a comment) as part of
+       fn_DayOfWeek.
+     - Self-test 46: the columns are MONEY, a 4-decimal amount is refused (547), 850.505 is kept as 850.51, a booking
+       of 650.00 + 850.51 totals 1,500.51, and a base fee of 1500.555 is kept as 1500.56.
    ===================================================================================================== */
 
 SET ANSI_NULLS ON;
@@ -248,10 +270,10 @@ END
 GO
 -- the app must already know about the new triggers (HasTrigger in ServisyoDbContext.cs), and this file reads the tables
 -- and columns of the "DayOffRequests" (v2.7), "NameChangeRequests" (v2.8), "InactiveAccounts" (v2.9),
--- "BookingCompletionProof" (v2.11) and "StartWindow" (v2.12) migrations and needs the SYSTEM_LOGS CHECK of
--- "AuditStandard" (v2.10), so the EF migrations come first
+-- "BookingCompletionProof" (v2.11), "StartWindow" (v2.12) and "MoneyColumns" (v2.13) migrations and needs the
+-- SYSTEM_LOGS CHECK of "AuditStandard" (v2.10), so the EF migrations come first
 IF OBJECT_ID(N'dbo.__EFMigrationsHistory') IS NOT NULL
-   AND NOT EXISTS (SELECT 1 FROM dbo.__EFMigrationsHistory WHERE MigrationId LIKE N'%[_]StartWindow')
+   AND NOT EXISTS (SELECT 1 FROM dbo.__EFMigrationsHistory WHERE MigrationId LIKE N'%[_]MoneyColumns')
 BEGIN
     RAISERROR(N'Stopped: run "dotnet ef database update --project src\Servisyo.Web" first (it installs these same objects). Then run this file again for the self-test. Nothing was changed.', 16, 1);
     SET NOEXEC ON;
@@ -324,7 +346,7 @@ CREATE TABLE SERVICE_PROVIDERS (
     ADDRESS                      NVARCHAR(255)   NULL,
     APPROVAL_STATUS              NVARCHAR(50)    NOT NULL,
     AVG_RATING                   DECIMAL(2,1)    NULL,
-    BASE_FEE                     DECIMAL(10,2)   NULL,
+    BASE_FEE                     MONEY           NULL,      -- v2.13: MONEY (was DECIMAL(10,2))
     BUSINESS_NAME                NVARCHAR(155)   NOT NULL,
     DATE_APPLIED                 DATETIME2       NOT NULL DEFAULT SYSUTCDATETIME(),
     DATE_APPROVED                DATETIME2       NULL,
@@ -455,14 +477,14 @@ CREATE TABLE SERVICES (
     DESCRIPTION                  NVARCHAR(255)   NULL,
     DURATION_MINUTES             INT             NOT NULL,
     IS_ACTIVE                    BIT             NOT NULL,
-    PRICE                        DECIMAL(10,2)   NOT NULL,
+    PRICE                        MONEY           NOT NULL,  -- v2.13: MONEY (was DECIMAL(10,2))
     PROVIDER_ID                  INT             NOT NULL,
     SERVICE_NAME                 NVARCHAR(100)   NOT NULL,
     CONSTRAINT PK_SERVICES PRIMARY KEY (SERVICE_ID),
     CONSTRAINT FK_SERVICES_SERVICE_CATEGORIES_CATEGORY_ID FOREIGN KEY (CATEGORY_ID) REFERENCES SERVICE_CATEGORIES(CATEGORY_ID),
     CONSTRAINT FK_SERVICES_SERVICE_PROVIDERS_PROVIDER_ID FOREIGN KEY (PROVIDER_ID) REFERENCES SERVICE_PROVIDERS(PROVIDER_ID),
     CONSTRAINT CK_SERVICES_DURATION CHECK ([DURATION_MINUTES] > 0),
-    CONSTRAINT CK_SERVICES_PRICE CHECK ([PRICE] >= 0)
+    CONSTRAINT CK_SERVICES_PRICE CHECK ([PRICE] >= 0 AND [PRICE] = ROUND([PRICE], 2))   -- v2.13: centavos only
 );
 CREATE INDEX IX_SERVICES_CATEGORY_ID ON SERVICES (CATEGORY_ID);
 CREATE INDEX IX_SERVICES_PROVIDER_ID ON SERVICES (PROVIDER_ID);
@@ -489,7 +511,7 @@ CREATE TABLE BOOKINGS (
     STARTED_AT                   DATETIME2       NULL,      -- v2.12: when the provider pressed "Mark In Progress" (UTC)
     STATUS                       NVARCHAR(50)    NOT NULL,
     TOTAL_DURATION_MINUTES       INT             NOT NULL,
-    TOTAL_FEE                    DECIMAL(10,2)   NOT NULL,
+    TOTAL_FEE                    MONEY           NOT NULL,  -- v2.13: MONEY (was DECIMAL(10,2))
     UPDATED_AT                   DATETIME2       NOT NULL DEFAULT SYSUTCDATETIME(),
     CONSTRAINT PK_BOOKINGS PRIMARY KEY (BOOKING_ID),
     CONSTRAINT FK_BOOKINGS_CUSTOMERS_CUSTOMER_ID FOREIGN KEY (CUSTOMER_ID) REFERENCES CUSTOMERS(CUSTOMER_ID),
@@ -510,9 +532,10 @@ CREATE TABLE BOOKING_SERVICES (
     BOOKING_SERVICE_ID           INT             IDENTITY(1,1) NOT NULL,
     BOOKING_ID                   INT             NOT NULL,
     DURATION_MINUTES_SNAPSHOT    INT             NOT NULL,
-    PRICE_SNAPSHOT               DECIMAL(10,2)   NOT NULL,
+    PRICE_SNAPSHOT               MONEY           NOT NULL,  -- v2.13: MONEY (was DECIMAL(10,2))
     SERVICE_ID                   INT             NOT NULL,
     CONSTRAINT PK_BOOKING_SERVICES PRIMARY KEY (BOOKING_SERVICE_ID),
+    CONSTRAINT CK_BOOKING_SERVICES_PRICE CHECK ([PRICE_SNAPSHOT] >= 0 AND [PRICE_SNAPSHOT] = ROUND([PRICE_SNAPSHOT], 2)),   -- v2.13
     CONSTRAINT FK_BOOKING_SERVICES_BOOKINGS_BOOKING_ID FOREIGN KEY (BOOKING_ID) REFERENCES BOOKINGS(BOOKING_ID),
     CONSTRAINT FK_BOOKING_SERVICES_SERVICES_SERVICE_ID FOREIGN KEY (SERVICE_ID) REFERENCES SERVICES(SERVICE_ID)
 );
@@ -634,9 +657,11 @@ CREATE INDEX IX_SYSTEM_LOGS_USER_ID_CREATED_AT ON SYSTEM_LOGS (USER_ID, CREATED_
 CREATE INDEX IX_BOOKINGS_PROVIDER_STATUS ON BOOKINGS (PROVIDER_ID, STATUS);              -- provider "Booking Requests" lists
 CREATE INDEX IX_BOOKINGS_DATE_PAYMENT ON BOOKINGS (BOOKING_DATE, PAYMENT_STATUS);        -- monthly report
 CREATE INDEX IX_MESSAGES_RECEIVER_UNREAD ON MESSAGES (RECEIVER_ID, IS_READ);             -- unread badge (replaces IX_MESSAGES_RECEIVER_ID)
-ALTER TABLE BOOKINGS ADD CONSTRAINT CK_BOOKINGS_FEE CHECK ([TOTAL_FEE] >= 0);
-ALTER TABLE SERVICE_PROVIDERS ADD CONSTRAINT CK_PROVIDERS_COUNTS CHECK ([REVIEW_COUNT] >= 0 AND ([BASE_FEE] IS NULL OR [BASE_FEE] >= 0));
+ALTER TABLE BOOKINGS ADD CONSTRAINT CK_BOOKINGS_FEE CHECK ([TOTAL_FEE] >= 0 AND [TOTAL_FEE] = ROUND([TOTAL_FEE], 2));   -- v2.13: centavos only
+ALTER TABLE SERVICE_PROVIDERS ADD CONSTRAINT CK_PROVIDERS_COUNTS CHECK ([REVIEW_COUNT] >= 0 AND ([BASE_FEE] IS NULL OR ([BASE_FEE] >= 0 AND [BASE_FEE] = ROUND([BASE_FEE], 2))));   -- v2.13
    ===================================================================================================== */
+-- v2.13: GO here, so this comment is not saved as part of the first function (fn_DayOfWeek)
+GO
 
 /* =====================================================================================================
    PART 2 - FUNCTIONS
@@ -1003,14 +1028,14 @@ CREATE OR ALTER PROCEDURE dbo.usp_RegisterProvider
     @BusinessName  NVARCHAR(400),
     @Description   NVARCHAR(400),
     @Address       NVARCHAR(400),
-    @BaseFee       DECIMAL(12,2),
+    @BaseFee       MONEY,
     @MinNoticeDays INT = 1,
     @MaxJobsPerDay INT = 5,
     @NewUserId     INT = NULL OUTPUT,
     @NewProviderId INT = NULL OUTPUT
 AS
 BEGIN
-    /* SERVISYO-DB-V2
+    /* SERVISYO-DB-V2 (v2.13: peso amounts are MONEY) (v2.6: at most 20 jobs a day)
        Service-provider sign-up in ONE call: USERS + SERVICE_PROVIDERS (APPROVAL_STATUS = Pending until an
        administrator decides), all or nothing. The administrators' bell shows it (usp_GetNotifications).
        Used by the website (AuthService.RegisterProviderAsync). */
@@ -1050,6 +1075,7 @@ BEGIN
     IF @Address IS NULL THROW 50106, N'Please enter your business address.', 1;
     IF LEN(@Address) > 255 THROW 50106, N'The address can be at most 255 characters.', 1;
     IF @Address NOT LIKE N'%[a-z]%' THROW 50106, N'Please enter a real address (it cannot be numbers only).', 1;
+    SET @BaseFee = ROUND(@BaseFee, 2);   -- v2.13: MONEY keeps 4 decimals, a peso amount has 2
     IF @BaseFee IS NULL THROW 50109, N'Please enter your base fee.', 1;
     IF @BaseFee < 0 OR @BaseFee > 1000000 THROW 50109, N'Enter a base fee from 0 to 1,000,000.', 1;
     IF @MinNoticeDays IS NULL OR @MinNoticeDays < 0 OR @MinNoticeDays > 30 THROW 50110, N'Enter a whole number of notice days from 0 to 30.', 1;
@@ -1315,12 +1341,12 @@ CREATE OR ALTER PROCEDURE dbo.usp_AddService
     @CategoryId      INT,
     @ServiceName     NVARCHAR(400),
     @Description     NVARCHAR(400) = NULL,
-    @Price           DECIMAL(12,2),
+    @Price           MONEY,
     @DurationMinutes INT = 60,
     @NewServiceId    INT = NULL OUTPUT
 AS
 BEGIN
-    /* SERVISYO-DB-V2
+    /* SERVISYO-DB-V2 (v2.13: peso amounts are MONEY)
        An Active, Approved provider (found from their USER_ID, never from a provider id typed by someone else)
        adds a service in an active category, and is linked to that category if not yet (PROVIDER_CATEGORIES).
        Same rules as the website: name 1-100 characters and not used twice by the same provider, price 0 or more
@@ -1346,6 +1372,7 @@ BEGIN
     IF LEN(ISNULL(@Description, N'')) > 255 THROW 50122, N'The description can be at most 255 characters.', 1;
     IF NOT EXISTS (SELECT 1 FROM dbo.SERVICE_CATEGORIES WHERE CATEGORY_ID = @CategoryId AND IS_ACTIVE = 1)
         THROW 50123, N'That category does not exist or is not active.', 1;
+    SET @Price = ROUND(@Price, 2);   -- v2.13: MONEY keeps 4 decimals, a peso amount has 2
     IF @Price IS NULL OR @Price < 0 OR @Price > 99999999.99
         THROW 50124, N'Enter a price from 0 to 99,999,999.99.', 1;
     IF @DurationMinutes IS NULL OR @DurationMinutes NOT IN (30, 60, 90, 120, 180, 240, 300, 360, 480)
@@ -1605,7 +1632,7 @@ CREATE OR ALTER PROCEDURE dbo.usp_CreateBooking
     @NewBookingId       INT = NULL OUTPUT
 AS
 BEGIN
-    /* SERVISYO-DB-V2
+    /* SERVISYO-DB-V2 (v2.13: peso amounts are MONEY)
        An Active customer (found from their USER_ID) requests one or more services of ONE provider.
        Same rules as the website: the provider is Approved + Active with active services; 1 to 10 services of that
        provider in active categories; minimum notice days; at most 90 days ahead; not a day off; the whole job fits the
@@ -1638,7 +1665,7 @@ BEGIN
         THROW 50135, N'Choose a date and a time.', 1;
 
     -- the chosen services (no duplicates); every one must be an ACTIVE service of THIS provider in an ACTIVE category
-    DECLARE @Chosen TABLE (SERVICE_ID INT PRIMARY KEY, PRICE DECIMAL(10,2) NOT NULL, DURATION_MINUTES INT NOT NULL);
+    DECLARE @Chosen TABLE (SERVICE_ID INT PRIMARY KEY, PRICE MONEY NOT NULL, DURATION_MINUTES INT NOT NULL);
     DECLARE @Wanted TABLE (SERVICE_ID INT PRIMARY KEY);
     DECLARE @Xml XML = CAST(N'<i>' + REPLACE(@ServiceIds, N',', N'</i><i>') + N'</i>' AS XML);
 
@@ -1660,7 +1687,7 @@ BEGIN
         THROW 50133, N'One of the selected services is no longer available. Please review your choices.', 1;
 
     DECLARE @Duration INT = (SELECT SUM(DURATION_MINUTES) FROM @Chosen);
-    DECLARE @Total DECIMAL(10,2) = (SELECT SUM(PRICE) FROM @Chosen);
+    DECLARE @Total MONEY = (SELECT SUM(PRICE) FROM @Chosen);
     DECLARE @Now DATETIME2(0) = dbo.fn_ManilaNow();
     DECLARE @Today DATE = CAST(@Now AS DATE);
     DECLARE @StartMinute INT = DATEDIFF(MINUTE, CAST('00:00' AS TIME), @BookingTime);
@@ -1873,7 +1900,7 @@ CREATE OR ALTER PROCEDURE dbo.usp_ApproveAndPay
     @TransactionReference NVARCHAR(50)  = NULL OUTPUT
 AS
 BEGIN
-    /* SERVISYO-DB-V2  (DEMO payment: no money moves)
+    /* SERVISYO-DB-V2 (v2.13: peso amounts are MONEY)  (DEMO payment: no money moves)
        The customer approves an Accepted quotation of THEIR OWN booking that has no payment yet:
          CashOnCompletion -> PAYMENTS_DTL row with PAYMENTS 'Cash on Completion' (PendingCollection,
                              ref CASH-<year>-<booking>); BOOKINGS.PAYMENT_STATUS stays Unpaid until the provider
@@ -1906,7 +1933,7 @@ BEGIN
     BEGIN TRY
         IF @tc = 0 BEGIN TRANSACTION;
 
-        DECLARE @Status NVARCHAR(50), @PayStatus NVARCHAR(50), @Fee DECIMAL(10,2), @ProviderUserId INT;
+        DECLARE @Status NVARCHAR(50), @PayStatus NVARCHAR(50), @Fee MONEY, @ProviderUserId INT;
         SELECT @Status = b.STATUS, @PayStatus = b.PAYMENT_STATUS, @Fee = b.TOTAL_FEE, @ProviderUserId = p.USER_ID
         FROM dbo.BOOKINGS b WITH (UPDLOCK)
         JOIN dbo.CUSTOMERS c ON c.CUSTOMER_ID = b.CUSTOMER_ID
@@ -2091,7 +2118,7 @@ CREATE OR ALTER PROCEDURE dbo.usp_GetMonthlyReport
     @PlatformFeePercent DECIMAL(5,2) = 10
 AS
 BEGIN
-    /* SERVISYO-DB-V2
+    /* SERVISYO-DB-V2 (v2.13: peso amounts are MONEY)
        The admin's monthly numbers (same definitions as Admin > Export PDF Report), by BOOKING_DATE:
          1. summary: revenue = TOTAL_FEE of PAID bookings, platform fee, provider earnings, booking counts, completion rate
          2. bookings by status      3. top 5 categories      4. payments by method */
@@ -2105,7 +2132,7 @@ BEGIN
     DECLARE @First DATE = DATEFROMPARTS(@Year, @Month, 1);
     DECLARE @Next DATE = DATEADD(MONTH, 1, @First);
 
-    DECLARE @Revenue DECIMAL(18,2), @PaidCount INT, @Total INT, @Completed INT, @Cancelled INT, @Rejected INT;
+    DECLARE @Revenue MONEY, @PaidCount INT, @Total INT, @Completed INT, @Cancelled INT, @Rejected INT;
     SELECT @Revenue   = ISNULL(SUM(CASE WHEN b.PAYMENT_STATUS = N'Paid' THEN b.TOTAL_FEE END), 0),
            @PaidCount = SUM(CASE WHEN b.PAYMENT_STATUS = N'Paid' THEN 1 ELSE 0 END),
            @Total     = COUNT(*),
@@ -2115,7 +2142,7 @@ BEGIN
     FROM dbo.BOOKINGS b
     WHERE b.BOOKING_DATE >= @First AND b.BOOKING_DATE < @Next;
 
-    DECLARE @Fees DECIMAL(18,2) = ROUND(@Revenue * @PlatformFeePercent / 100, 2);
+    DECLARE @Fees MONEY = ROUND(@Revenue * @PlatformFeePercent / 100, 2);
 
     SELECT CONCAT(DATENAME(MONTH, @First), N' ', @Year) AS REPORT_MONTH,
            @Revenue AS TOTAL_REVENUE,
@@ -3255,8 +3282,8 @@ DECLARE @A INT, @C INT, @C2 INT, @PU INT, @P INT, @S INT, @D DATE, @B INT, @B2 I
 DECLARE @Note TABLE (Kind NVARCHAR(30), Message NVARCHAR(400), CreatedAt DATETIME2, BookingId INT, IsUnread BIT);
 DECLARE @Attn TABLE (BookingId INT, Status NVARCHAR(50), BookingDate DATE, Reason NVARCHAR(100), CustomerName NVARCHAR(255),
                      ProviderName NVARCHAR(255), TotalCount INT, LateStartCount INT, NoShowCount INT);
-DECLARE @seen DATETIME2, @biz NVARCHAR(155), @P2 INT, @PU2 INT, @k INT, @q INT, @dd DATE;
-DECLARE @Found TABLE (SERVICE_ID INT, SERVICE_NAME NVARCHAR(100), DESCRIPTION NVARCHAR(255), PRICE DECIMAL(10,2), DURATION_MINUTES INT,
+DECLARE @seen DATETIME2, @biz NVARCHAR(155), @P2 INT, @PU2 INT, @k INT, @q INT, @dd DATE, @S2 INT;
+DECLARE @Found TABLE (SERVICE_ID INT, SERVICE_NAME NVARCHAR(100), DESCRIPTION NVARCHAR(255), PRICE MONEY, DURATION_MINUTES INT,
                       CATEGORY_ID INT, CATEGORY_NAME NVARCHAR(100), PROVIDER_ID INT, BUSINESS_NAME NVARCHAR(155),
                       AVG_RATING DECIMAL(2,1), REVIEW_COUNT INT);
 
@@ -4466,6 +4493,75 @@ BEGIN TRY
     DELETE @Attn; INSERT @Attn EXEC dbo.usp_GetBookingsNeedingAttention;
     IF NOT EXISTS (SELECT 1 FROM @Attn WHERE BookingId = @B AND Reason = N'Provider no-show (not started within 2 hours)' AND NoShowCount >= 1)
         THROW 59045, N'The no-show is not on the administrator''s list.', 1;
+
+    INSERT @R (TEST, RESULT) VALUES (@t, N'PASS');
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    INSERT @R (TEST, RESULT, DETAIL) VALUES (@t, N'FAIL', CONCAT(ERROR_NUMBER(), N': ', ERROR_MESSAGE()));
+END CATCH;
+
+------------------------------------------------------------------ 46
+SET @t = N'46 Every peso amount is MONEY with at most 2 decimals; a typed price or base fee is rounded to centavos (v2.13)';
+BEGIN TRY
+    BEGIN TRANSACTION;
+    -- the four columns are MONEY (BASE_FEE may be empty), the rating is still DECIMAL(2,1)
+    IF (SELECT COUNT(*) FROM (VALUES (N'SERVICES', N'PRICE', 0), (N'BOOKING_SERVICES', N'PRICE_SNAPSHOT', 0),
+                                     (N'BOOKINGS', N'TOTAL_FEE', 0), (N'SERVICE_PROVIDERS', N'BASE_FEE', 1)) c (T, C, NULLS)
+        JOIN sys.columns sc ON sc.object_id = OBJECT_ID(N'dbo.' + c.T) AND sc.name = c.C
+        WHERE sc.system_type_id = TYPE_ID(N'money') AND sc.is_nullable = c.NULLS) <> 4
+       OR NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.SERVICE_PROVIDERS') AND name = N'AVG_RATING'
+                      AND system_type_id = TYPE_ID(N'decimal') AND [precision] = 2 AND [scale] = 1)
+        THROW 59046, N'The peso columns are not MONEY (or AVG_RATING is not DECIMAL(2,1)): run the "MoneyColumns" migration.', 1;
+
+    EXEC #svSetup @A OUTPUT, @C OUTPUT, @C2 OUTPUT, @PU OUTPUT, @P OUTPUT, @S OUTPUT, @D OUTPUT;
+
+    -- a typed price with 3 decimals is rounded to centavos, as the old DECIMAL(12,2) parameter did
+    SET @kw = N'Pipe Check ' + LEFT(REPLACE(CONVERT(NVARCHAR(36), NEWID()), N'-', N''), 8);
+    SET @k = (SELECT CATEGORY_ID FROM dbo.SERVICES WHERE SERVICE_ID = @S);          -- the sample service's category
+    EXEC dbo.usp_AddService @ProviderUserId = @PU, @CategoryId = @k, @ServiceName = @kw, @Description = N'Second service',
+         @Price = 850.505, @DurationMinutes = 60, @NewServiceId = @S2 OUTPUT;
+    IF ISNULL((SELECT PRICE FROM dbo.SERVICES WHERE SERVICE_ID = @S2), -1) <> 850.51
+        THROW 59046, N'usp_AddService did not keep 850.505 as 850.51.', 1;
+
+    -- the CHECK refuses a 4-decimal amount written directly (error 547)
+    SET @n = 0;
+    BEGIN TRY
+        UPDATE dbo.SERVICES SET PRICE = 850.5055 WHERE SERVICE_ID = @S2;
+    END TRY
+    BEGIN CATCH
+        IF ERROR_NUMBER() = 547 SET @n = 1;
+    END CATCH
+    IF @n <> 1 THROW 59046, N'CK_SERVICES_PRICE accepted an amount with more than 2 decimals.', 1;
+
+    -- a booking of both services: the snapshots and the total are MONEY and add up to the centavo
+    SET @ids = CONCAT(@S, N',', @S2);
+    EXEC dbo.usp_CreateBooking @CustomerUserId = @C, @ProviderId = @P, @ServiceIds = @ids, @BookingDate = @D, @BookingTime = '09:00',
+         @ServiceLocation = N'Lahug', @ServiceDescription = N'Two services', @NewBookingId = @B OUTPUT;
+    IF ISNULL((SELECT TOTAL_FEE FROM dbo.BOOKINGS WHERE BOOKING_ID = @B), -1) <> 1500.51
+       OR ISNULL((SELECT SUM(PRICE_SNAPSHOT) FROM dbo.BOOKING_SERVICES WHERE BOOKING_ID = @B), -1) <> 1500.51
+       OR ISNULL(CAST(SQL_VARIANT_PROPERTY((SELECT TOTAL_FEE FROM dbo.BOOKINGS WHERE BOOKING_ID = @B), 'BaseType') AS NVARCHAR(20)), N'') <> N'money'
+        THROW 59046, N'The booking total is not 650.00 + 850.51 = 1,500.51 as MONEY.', 1;
+
+    SET @n = 0;
+    BEGIN TRY
+        UPDATE dbo.BOOKINGS SET TOTAL_FEE = 1500.515 WHERE BOOKING_ID = @B;
+    END TRY
+    BEGIN CATCH
+        IF ERROR_NUMBER() = 547 SET @n = 1;
+    END CATCH
+    IF @n <> 1 THROW 59046, N'CK_BOOKINGS_FEE accepted an amount with more than 2 decimals.', 1;
+
+    -- a base fee with 3 decimals is rounded to centavos at sign-up
+    SET @email = N'fee-' + LEFT(REPLACE(CONVERT(NVARCHAR(36), NEWID()), N'-', N''), 12) + N'@selftest.local';
+    SET @biz = N'Selftest Fees ' + LEFT(REPLACE(CONVERT(NVARCHAR(36), NEWID()), N'-', N''), 8);
+    EXEC dbo.usp_RegisterProvider @FirstName = N'Rosa', @MiddleName = N'Lim', @LastName = N'Selftest', @Email = @email,
+         @PasswordHash = N'SELFTEST-NOT-A-REAL-PASSWORD-HASH-000000', @PhoneNumber = N'09181234999', @BusinessName = @biz,
+         @Description = N'Fees', @Address = N'Talamban', @BaseFee = 1500.555, @MinNoticeDays = 1, @MaxJobsPerDay = 3,
+         @NewUserId = @PU2 OUTPUT, @NewProviderId = @P2 OUTPUT;
+    IF ISNULL((SELECT BASE_FEE FROM dbo.SERVICE_PROVIDERS WHERE PROVIDER_ID = @P2), -1) <> 1500.56
+        THROW 59046, N'usp_RegisterProvider did not keep the base fee 1500.555 as 1500.56.', 1;
 
     INSERT @R (TEST, RESULT) VALUES (@t, N'PASS');
     ROLLBACK TRANSACTION;

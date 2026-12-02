@@ -29,7 +29,7 @@
 <p class="sv-dash__sub">@(Model.BusinessName + " · " + ServiceArea.City)</p>
 
 <!-- Key numbers -->
-<div class="sv-metrics">
+<div class="sv-metrics sv-metrics--5">
     <div class="sv-metric">
         <div class="sv-metric__value">@Model.NewRequests</div>
         <div class="sv-metric__title">New Requests</div>
@@ -49,6 +49,13 @@
         <div class="sv-metric__value">@(Model.AvgRating is decimal r ? r.ToString("0.0", inv) : "—")</div>
         <div class="sv-metric__title">Avg Rating</div>
         <div class="sv-metric__sub">@(Model.ReviewCount == 0 ? "no reviews yet" : Model.ReviewCount + (Model.ReviewCount == 1 ? " review" : " reviews"))</div>
+    </div>
+    @* Completed bookings of this Monday-Sunday week (Philippine time); back to ₱0 at Monday 12:00 AM.
+       data-week-reset-in: seconds until then, so an open page redraws itself (provider-dashboard.js). *@
+    <div class="sv-metric" data-week-reset-in="@Model.WeeklyRevenueResetInSeconds">
+        <div class="sv-metric__value" title="@ServiceFormat.Peso(Model.WeeklyRevenue)">@ServiceFormat.Peso(Model.WeeklyRevenue)</div>
+        <div class="sv-metric__title">Weekly Revenue</div>
+        <div class="sv-metric__sub">Resets Sunday, 11:59 PM</div>
     </div>
 </div>
 
@@ -212,3 +219,7 @@
         </section>
     </div>
 </div>
+
+@section Scripts {
+    <script src="~/js/provider-dashboard.js" asp-append-version="true"></script>
+}

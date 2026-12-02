@@ -635,15 +635,17 @@ public class DayOffRequestTests
         Assert.NotNull(dir);
         var design = File.ReadAllText(Path.Combine(dir!.FullName, "docs", "sql", "DatabaseDesign-v2.sql")).Replace("\r\n", "\n");
 
-        Assert.Contains("DATABASE DESIGN v2.12", design);                        // later versions came after (v2.12 is the newest)
+        Assert.Matches(@"DATABASE DESIGN v2\.\d+", design);   // the newest version itself: MoneyColumnsTests
         Assert.Contains("WHAT CHANGED IN v2.7 (EF migration \"DayOffRequests\")", design);
         Assert.Contains("CREATE TABLE PROVIDER_DAY_OFF_REQUESTS (", design);
         Assert.Contains("CONSTRAINT CK_PROVIDER_DAY_OFF_REQUESTS_STATUS CHECK (" + ServisyoDbContext.DayOffStatusCheck + ")", design);
         Assert.Contains("CONSTRAINT CK_PROVIDER_DAY_OFF_REQUESTS_DECISION CHECK (" + ServisyoDbContext.DayOffDecisionCheck + ")", design);
         Assert.Contains("CONSTRAINT CK_PROVIDER_UNAVAILABLE_DATES_SOURCE CHECK (" + ServisyoDbContext.DayOffSourceCheck + ")", design);
         // the same objects as the migration (the migration only wraps them in EXEC); v2.8 changed usp_GetNotifications
-        // again, so the design file has ITS version (NameChangeRequestTests checks that one)
-        foreach (var sql in DayOffRequestsSql.CreateAll.Where(s => !s.Contains("PROCEDURE dbo.usp_GetNotifications")))
+        // again and v2.13 usp_CreateBooking (MONEY), so the design file has THEIR versions (NameChangeRequestTests,
+        // MoneyColumnsTests check those)
+        foreach (var sql in DayOffRequestsSql.CreateAll.Where(s => !s.Contains("PROCEDURE dbo.usp_GetNotifications")
+                                                                 && !s.Contains("PROCEDURE dbo.usp_CreateBooking")))
         {
             var body = sql["EXEC(N'".Length..sql.LastIndexOf("')", StringComparison.Ordinal)].Replace("''", "'");
             Assert.Contains(body.Replace("\r\n", "\n").Trim(), design);

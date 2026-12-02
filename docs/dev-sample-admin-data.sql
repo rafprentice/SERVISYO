@@ -90,7 +90,7 @@ WHERE NOT EXISTS (SELECT 1 FROM PROVIDER_CATEGORIES pc WHERE pc.PROVIDER_ID = p.
 
 -- ---------- Services of the approved providers ----------
 DECLARE @DevServices TABLE (ProviderEmail NVARCHAR(155), Category NVARCHAR(100), Name NVARCHAR(100),
-                            Price DECIMAL(10,2), Minutes INT);
+                            Price MONEY, Minutes INT);
 INSERT INTO @DevServices VALUES
     (N'dev.marco@servisyo.test',  N'Plumbing', N'Pipe Repair',        850,  120),
     (N'dev.marco@servisyo.test',  N'Plumbing', N'Faucet Replacement', 500,  60),

@@ -106,7 +106,7 @@ public class AuthService : IAuthService
                 Text("@BusinessName", (vm.BusinessName ?? string.Empty).Trim()),   // checked above; ?? only keeps the compiler sure it is not null
                 Text("@Description", Clean(vm.Description)),
                 Text("@Address", Clean(vm.Address)),
-                new SqlParameter("@BaseFee", SqlDbType.Decimal) { Precision = 12, Scale = 2, Value = baseFee },
+                new SqlParameter("@BaseFee", SqlDbType.Money) { Value = baseFee },   // database v2.13: MONEY
                 new SqlParameter("@MinNoticeDays", SqlDbType.Int) { Value = vm.MinNoticeDays },
                 new SqlParameter("@MaxJobsPerDay", SqlDbType.Int) { Value = vm.MaxJobsPerDay },
                 Output("@NewProviderId")

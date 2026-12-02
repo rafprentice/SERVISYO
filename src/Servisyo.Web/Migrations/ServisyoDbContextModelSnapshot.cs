@@ -200,8 +200,7 @@ namespace Servisyo.Web.Migrations
                         .HasColumnName("TOTAL_DURATION_MINUTES");
 
                     b.Property<decimal>("TotalFee")
-                        .HasPrecision(10, 2)
-                        .HasColumnType("decimal(10,2)")
+                        .HasColumnType("money")
                         .HasColumnName("TOTAL_FEE");
 
                     b.Property<DateTime>("UpdatedAt")
@@ -235,7 +234,7 @@ namespace Servisyo.Web.Migrations
 
                             t.HasCheckConstraint("CK_BOOKINGS_DURATION", "[TOTAL_DURATION_MINUTES] > 0");
 
-                            t.HasCheckConstraint("CK_BOOKINGS_FEE", "[TOTAL_FEE] >= 0");
+                            t.HasCheckConstraint("CK_BOOKINGS_FEE", "[TOTAL_FEE] >= 0 AND [TOTAL_FEE] = ROUND([TOTAL_FEE], 2)");
 
                             t.HasCheckConstraint("CK_BOOKINGS_PAYMENT", "[PAYMENT_STATUS] IN ('Unpaid','Paid','Refunded')");
 
@@ -265,8 +264,7 @@ namespace Servisyo.Web.Migrations
                         .HasColumnName("DURATION_MINUTES_SNAPSHOT");
 
                     b.Property<decimal>("PriceSnapshot")
-                        .HasPrecision(10, 2)
-                        .HasColumnType("decimal(10,2)")
+                        .HasColumnType("money")
                         .HasColumnName("PRICE_SNAPSHOT");
 
                     b.Property<int>("ServiceId")
@@ -280,7 +278,10 @@ namespace Servisyo.Web.Migrations
                     b.HasIndex("BookingId", "ServiceId")
                         .IsUnique();
 
-                    b.ToTable("BOOKING_SERVICES", (string)null);
+                    b.ToTable("BOOKING_SERVICES", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_BOOKING_SERVICES_PRICE", "[PRICE_SNAPSHOT] >= 0 AND [PRICE_SNAPSHOT] = ROUND([PRICE_SNAPSHOT], 2)");
+                        });
                 });
 
             modelBuilder.Entity("Servisyo.Web.Models.Customer", b =>
@@ -511,8 +512,7 @@ namespace Servisyo.Web.Migrations
                         .HasColumnName("AVG_RATING");
 
                     b.Property<decimal?>("BaseFee")
-                        .HasPrecision(10, 2)
-                        .HasColumnType("decimal(10,2)")
+                        .HasColumnType("money")
                         .HasColumnName("BASE_FEE");
 
                     b.Property<string>("BusinessName")
@@ -570,7 +570,7 @@ namespace Servisyo.Web.Migrations
 
                             t.HasCheckConstraint("CK_PROVIDERS_APPROVAL", "[APPROVAL_STATUS] IN ('Pending','Approved','Rejected')");
 
-                            t.HasCheckConstraint("CK_PROVIDERS_COUNTS", "[REVIEW_COUNT] >= 0 AND ([BASE_FEE] IS NULL OR [BASE_FEE] >= 0)");
+                            t.HasCheckConstraint("CK_PROVIDERS_COUNTS", "[REVIEW_COUNT] >= 0 AND ([BASE_FEE] IS NULL OR ([BASE_FEE] >= 0 AND [BASE_FEE] = ROUND([BASE_FEE], 2)))");
 
                             t.HasCheckConstraint("CK_PROVIDERS_LIMITS", "[MIN_NOTICE_DAYS] >= 0 AND [MAX_JOBS_PER_DAY] BETWEEN 1 AND 20");
 
@@ -949,8 +949,7 @@ namespace Servisyo.Web.Migrations
                         .HasColumnName("IS_ACTIVE");
 
                     b.Property<decimal>("Price")
-                        .HasPrecision(10, 2)
-                        .HasColumnType("decimal(10,2)")
+                        .HasColumnType("money")
                         .HasColumnName("PRICE");
 
                     b.Property<int>("ProviderId")
@@ -975,7 +974,7 @@ namespace Servisyo.Web.Migrations
 
                             t.HasCheckConstraint("CK_SERVICES_DURATION", "[DURATION_MINUTES] > 0");
 
-                            t.HasCheckConstraint("CK_SERVICES_PRICE", "[PRICE] >= 0");
+                            t.HasCheckConstraint("CK_SERVICES_PRICE", "[PRICE] >= 0 AND [PRICE] = ROUND([PRICE], 2)");
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);

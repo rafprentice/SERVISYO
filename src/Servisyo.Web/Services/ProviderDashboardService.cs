@@ -81,6 +81,15 @@ public class ProviderDashboardService : IProviderDashboardService
         var upcoming = await mine.CountAsync(b => b.Status == BookingStatuses.Accepted, ct);
         var inProgress = await mine.CountAsync(b => b.Status == BookingStatuses.InProgress, ct);
 
+        // Weekly Revenue: Completed bookings whose COMPLETED_AT (UTC) falls in this Monday-Sunday week (Cebu time).
+        // Every Completed booking counts, cash included, even before "Confirm Cash". Old bookings are only filtered
+        // out of the sum, never changed, so Recent Booking Requests and Bookings still show them.
+        var (weekFromUtc, weekToUtc) = RevenueWeek.UtcRange(now);
+        var weeklyRevenue = await mine
+            .Where(b => b.Status == BookingStatuses.Completed
+                     && b.CompletedAt != null && b.CompletedAt >= weekFromUtc && b.CompletedAt < weekToUtc)
+            .SumAsync(b => (decimal?)b.TotalFee, ct) ?? 0m;
+
         // ---- Rows ----
         var recentRows = await mine.OrderByDescending(b => b.CreatedAt).ThenByDescending(b => b.BookingId)
             .Take(5).Select(ToRow).ToListAsync(ct);
@@ -210,6 +219,8 @@ public class ProviderDashboardService : IProviderDashboardService
             InProgress = inProgress,
             AvgRating = p.ReviewCount > 0 ? p.AvgRating : null,
             ReviewCount = p.ReviewCount,
+            WeeklyRevenue = weeklyRevenue,
+            WeeklyRevenueResetInSeconds = RevenueWeek.SecondsUntilReset(now),
             Attention = attention,
             RecentRequests = recentRows.Select(r => new ProviderJobViewModel
             {

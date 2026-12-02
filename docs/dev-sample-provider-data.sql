@@ -56,7 +56,7 @@ BEGIN
     SET @CategoryId = SCOPE_IDENTITY();
 END
 
-DECLARE @Svc TABLE (Name NVARCHAR(100), Price DECIMAL(10,2), Minutes INT);
+DECLARE @Svc TABLE (Name NVARCHAR(100), Price MONEY, Minutes INT);
 INSERT INTO @Svc VALUES (N'Drain Unclogging', 600, 60), (N'Pipe Repair', 850, 120),
                         (N'Waterproofing', 700, 90),    (N'Faucet Replacement', 500, 60);
 
@@ -146,7 +146,7 @@ BEGIN
     DECLARE @Slot INT, @CustId INT, @S1 INT, @S2 INT, @Date DATE, @Time TIME(0),
             @St NVARCHAR(50), @Pay NVARCHAR(50), @Loc NVARCHAR(150), @Note NVARCHAR(100),
             @Ago INT, @Rating TINYINT, @Comment NVARCHAR(255),
-            @Dur INT, @Fee DECIMAL(10,2), @BookingId INT;
+            @Dur INT, @Fee MONEY, @BookingId INT;
 
     DECLARE plan_cur CURSOR LOCAL FAST_FORWARD FOR
         SELECT Slot, CustomerId, Svc1, Svc2, BookingDate, BookingTime, Status, Payment,

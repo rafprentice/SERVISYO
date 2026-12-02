@@ -23,7 +23,8 @@ public static class BaseFeeRules
         : fee > Max ? MaxMessage
         : null;
 
-    /// BASE_FEE is DECIMAL(12,2): keep two decimals (1500.555 -> 1500.56). Call after Check.
+    /// BASE_FEE is MONEY with at most 2 decimals (database v2.13, CHECK CK_PROVIDERS_COUNTS): keep two decimals
+    /// (1500.555 -> 1500.56). Call after Check.
     public static decimal Round(decimal fee) => Math.Round(fee, 2, MidpointRounding.AwayFromZero);
 
     /// "1500.5" for value="" of an input type=number (always a dot, whatever the server's culture is).

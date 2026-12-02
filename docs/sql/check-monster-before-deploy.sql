@@ -19,7 +19,10 @@
    two USERS columns (filled from the sign-in log), and v2.11 BookingCompletionProof only adds three empty BOOKINGS
    columns: there is nothing to check for them.
      v2.12 StartWindow    (INFO) accepted, paid bookings already more than 2 hours past their time: after the update the
-                          website cancels them as provider no-shows (a test e-wallet payment is marked Refunded) */
+                          website cancels them as provider no-shows (a test e-wallet payment is marked Refunded)
+     v2.13 MoneyColumns   PRICE, PRICE_SNAPSHOT, TOTAL_FEE and BASE_FEE become MONEY: nothing else may use those columns
+                          (another CHECK, an index, hand-made statistics, a calculated column, a schema-bound object),
+                          and every amount must be 0 or more with at most 2 decimals */
 SET NOCOUNT ON;
 DECLARE @out TABLE (SEQ INT IDENTITY(1, 1) PRIMARY KEY, KIND NVARCHAR(4) NOT NULL, LINE NVARCHAR(1000) NOT NULL);
 
@@ -159,6 +162,60 @@ IF NOT EXISTS (SELECT 1 FROM dbo.__EFMigrationsHistory WHERE MigrationId LIKE N'
     WHERE b.STATUS = N'Accepted' AND EXISTS (SELECT 1 FROM dbo.PAYMENTS_DTL p WHERE p.BOOKING_ID = b.BOOKING_ID)
       AND DATEDIFF(MINUTE, CAST(b.BOOKING_DATE AS DATETIME) + CAST(b.BOOKING_TIME AS DATETIME), DATEADD(HOUR, 8, SYSUTCDATETIME())) > 121
     HAVING COUNT(*) > 0;
+
+-- ------------------------------------------------------------------ v2.13 MoneyColumns
+IF NOT EXISTS (SELECT 1 FROM dbo.__EFMigrationsHistory WHERE MigrationId LIKE N'%[_]MoneyColumns')
+BEGIN
+    DECLARE @money TABLE (T SYSNAME, C SYSNAME, OBJ INT, COL INT);
+    INSERT @money
+    SELECT c.T, c.C, OBJECT_ID(N'dbo.' + c.T), COLUMNPROPERTY(OBJECT_ID(N'dbo.' + c.T), c.C, 'ColumnId')
+    FROM (VALUES (N'SERVICES', N'PRICE'), (N'BOOKING_SERVICES', N'PRICE_SNAPSHOT'), (N'BOOKINGS', N'TOTAL_FEE'),
+                 (N'SERVICE_PROVIDERS', N'BASE_FEE')) c (T, C);
+
+    INSERT @out (KIND, LINE)
+    SELECT N'FIX', CONCAT(N'v2.13: ', k.T, N'.', k.C, N' is ', ISNULL(TYPE_NAME(sc.system_type_id), N'missing'),
+                          N', expected decimal(10,2). Send this line to Claude.')
+    FROM @money k
+    LEFT JOIN sys.columns sc ON sc.object_id = k.OBJ AND sc.column_id = k.COL
+    WHERE sc.column_id IS NULL OR NOT (sc.system_type_id = TYPE_ID(N'decimal') AND sc.[precision] = 10 AND sc.[scale] = 2);
+
+    INSERT @out (KIND, LINE)
+    SELECT N'FIX', CONCAT(N'v2.13: ', x.WHAT, N' uses ', k.T, N'.', k.C, N' and would block the change to MONEY. Send this line to Claude.')
+    FROM @money k
+    CROSS APPLY (
+        SELECT CONCAT(N'CHECK ', cc.name) AS WHAT FROM sys.check_constraints cc
+        WHERE cc.parent_object_id = k.OBJ AND cc.definition LIKE N'%[[]' + k.C + N']%'
+          AND cc.name NOT IN (N'CK_SERVICES_PRICE', N'CK_BOOKINGS_FEE', N'CK_PROVIDERS_COUNTS', N'CK_BOOKING_SERVICES_PRICE')
+        UNION ALL
+        SELECT CONCAT(N'INDEX ', i.name) FROM sys.index_columns ic
+        JOIN sys.indexes i ON i.object_id = ic.object_id AND i.index_id = ic.index_id
+        WHERE ic.object_id = k.OBJ AND ic.column_id = k.COL
+        UNION ALL
+        SELECT CONCAT(N'STATISTICS ', s.name) FROM sys.stats s
+        JOIN sys.stats_columns sc ON sc.object_id = s.object_id AND sc.stats_id = s.stats_id
+        WHERE s.user_created = 1 AND sc.object_id = k.OBJ AND sc.column_id = k.COL
+        UNION ALL
+        SELECT CONCAT(N'CALCULATED COLUMN ', cc.name) FROM sys.computed_columns cc
+        WHERE cc.object_id = k.OBJ AND cc.definition LIKE N'%[[]' + k.C + N']%'
+        UNION ALL
+        SELECT CONCAT(N'SCHEMA-BOUND ', OBJECT_NAME(d.referencing_id)) FROM sys.sql_expression_dependencies d
+        JOIN sys.sql_modules m ON m.object_id = d.referencing_id   -- views and functions only: SQL Server also lists every CHECK here
+        WHERE d.referenced_id = k.OBJ AND d.referenced_minor_id = k.COL AND d.is_schema_bound_reference = 1 AND m.is_schema_bound = 1
+        UNION ALL
+        SELECT CONCAT(N'DEFAULT ', dc.name) FROM sys.default_constraints dc
+        WHERE dc.parent_object_id = k.OBJ AND dc.parent_column_id = k.COL) x;
+
+    INSERT @out (KIND, LINE)
+    SELECT N'FIX', CONCAT(N'v2.13: ', SUM(n), N' amount(s) are negative or have more than 2 decimals; the new CHECKs refuse them. Send this line to Claude.')
+    FROM (SELECT COUNT(*) AS n FROM dbo.SERVICES WHERE PRICE < 0 OR PRICE <> ROUND(PRICE, 2)
+          UNION ALL SELECT COUNT(*) FROM dbo.BOOKING_SERVICES WHERE PRICE_SNAPSHOT < 0 OR PRICE_SNAPSHOT <> ROUND(PRICE_SNAPSHOT, 2)
+          UNION ALL SELECT COUNT(*) FROM dbo.BOOKINGS WHERE TOTAL_FEE < 0 OR TOTAL_FEE <> ROUND(TOTAL_FEE, 2)
+          UNION ALL SELECT COUNT(*) FROM dbo.SERVICE_PROVIDERS WHERE BASE_FEE < 0 OR BASE_FEE <> ROUND(BASE_FEE, 2)) a
+    HAVING SUM(n) > 0;
+
+    INSERT @out (KIND, LINE)
+    VALUES (N'INFO', N'v2.13: PRICE, PRICE_SNAPSHOT, TOTAL_FEE and BASE_FEE become MONEY. No amount changes (650.00 stays 650.00).');
+END
 
 -- ------------------------------------------------------------------ the report
 DECLARE @fix INT = (SELECT COUNT(*) FROM @out WHERE KIND = N'FIX');

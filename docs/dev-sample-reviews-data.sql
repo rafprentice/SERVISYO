@@ -31,7 +31,7 @@ SET XACT_ABORT ON;
 DECLARE @Refresh BIT = 0;      -- 1 = rebuild the "DEV SAMPLE (reviews)" bookings and reviews
 
 DECLARE @Plan TABLE (Slot INT, CustomerEmail NVARCHAR(155), ProviderEmail NVARCHAR(155), ServiceName NVARCHAR(100),
-                     ServiceCategory NVARCHAR(100), ServicePrice DECIMAL(10,2), ServiceMinutes INT,
+                     ServiceCategory NVARCHAR(100), ServicePrice MONEY, ServiceMinutes INT,
                      BDate DATE, BTime TIME(0), Rating TINYINT, ReviewText NVARCHAR(255), ReviewStatus NVARCHAR(50),
                      ReviewedAt DATETIME2);
 INSERT INTO @Plan VALUES

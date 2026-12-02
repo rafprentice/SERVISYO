@@ -368,14 +368,14 @@ public class NameChangeRequestTests
         Assert.NotNull(dir);
         var design = File.ReadAllText(Path.Combine(dir!.FullName, "docs", "sql", "DatabaseDesign-v2.sql")).Replace("\r\n", "\n");
 
-        Assert.Contains("DATABASE DESIGN v2.12", design);                        // later versions came after (v2.12 is the newest)
+        Assert.Matches(@"DATABASE DESIGN v2\.\d+", design);   // the newest version itself: MoneyColumnsTests
         Assert.Contains("WHAT CHANGED IN v2.8 (EF migration \"NameChangeRequests\")", design);
         Assert.Contains("CREATE TABLE PROVIDER_NAME_CHANGE_REQUESTS (", design);
         Assert.Contains("CONSTRAINT CK_PROVIDER_NAME_CHANGE_REQUESTS_STATUS CHECK (" + ServisyoDbContext.NameChangeStatusCheck + ")", design);
         Assert.Contains("CONSTRAINT CK_PROVIDER_NAME_CHANGE_REQUESTS_DECISION CHECK (" + ServisyoDbContext.NameChangeDecisionCheck + ")", design);
         Assert.Contains("CREATE UNIQUE INDEX " + ServisyoDbContext.NameChangeOnePendingIndex + " ON PROVIDER_NAME_CHANGE_REQUESTS (PROVIDER_ID) WHERE "
             + ServisyoDbContext.NameChangeOnePendingFilter, design);
-        Assert.Contains("MigrationId LIKE N'%[_]StartWindow'", design);   // PART 0: the newest migration (v2.12)
+        Assert.Matches(@"MigrationId LIKE N'%\[_\]\w+'", design);   // PART 0: the newest migration itself: MoneyColumnsTests
         // v2.12 added the provider no-show to usp_GetNotifications: the design file has that version (every v2.8 part is in it)
         var sql = StartWindowSql.GetNotifications212;
         var body = sql["EXEC(N'".Length..sql.LastIndexOf("')", StringComparison.Ordinal)].Replace("''", "'");
@@ -394,7 +394,7 @@ public class NameChangeRequestTests
         Assert.Contains("NameChangeRequestsSql.CreateAll[0]", add);
         Assert.Contains("NameChangeRequestsSql.RestoreOld[0]", add);
         var deploy = File.ReadAllText(Path.Combine(dir.FullName, "tools", "make-monster-deploy.ps1"));
-        Assert.Contains("$Latest = \"StartWindow\"", deploy);          // v2.12 is the newest now
+        Assert.Matches(@"\$Latest = ""\w+""", deploy);   // the newest step itself: MoneyColumnsTests
         Assert.Contains("SET QUOTED_IDENTIFIER ON;", deploy);
     }
 }

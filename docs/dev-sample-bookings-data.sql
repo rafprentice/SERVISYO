@@ -37,7 +37,7 @@ DECLARE @Refresh BIT = 0;      -- 1 = rebuild the "DEV SAMPLE (bookings)" bookin
 
 -- ---------- The plan ----------
 DECLARE @Plan TABLE (Slot INT, CustomerEmail NVARCHAR(155), ProviderEmail NVARCHAR(155), ServiceName NVARCHAR(100),
-                     ServiceCategory NVARCHAR(100), ServicePrice DECIMAL(10,2), ServiceMinutes INT,
+                     ServiceCategory NVARCHAR(100), ServicePrice MONEY, ServiceMinutes INT,
                      BDate DATE, BTime TIME(0), Status NVARCHAR(50), Payment NVARCHAR(50));
 INSERT INTO @Plan VALUES
  (1, N'dev.ana@servisyo.test',    N'dev.marco@servisyo.test',  N'Pipe Repair',      N'Plumbing', 850,  120, '2026-09-20', '09:00', N'Accepted',    N'Paid'),

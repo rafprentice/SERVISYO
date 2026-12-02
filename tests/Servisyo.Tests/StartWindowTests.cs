@@ -679,7 +679,7 @@ public class StartWindowTests
         Assert.Contains("AND NOT (x.STARTED = 1 AND f.SEQ IN (11, 12))", sql);
         var rows = Regex.Matches(sql, @"^\s+\((\d+), N'[^']+', ", RegexOptions.Multiline).Select(m => int.Parse(m.Groups[1].Value)).ToList();
         Assert.Equal(Enumerable.Range(1, 12), rows);
-        Assert.Equal("Provider No-Show " + (char)8212 + " missed scheduled start window", StartRules.NoShowReason);   // the same words as NCHAR(8212)
+        Assert.Equal(StartRules.NoShowReason, "Provider No-Show " + (char)8212 + " missed scheduled start window");   // the same words as NCHAR(8212)
     }
 
     private static string Block(string sql, string start)
@@ -730,9 +730,9 @@ public class StartWindowTests
     public void TheDesignFile_IsOnV212_WithTheSameSql()
     {
         var design = File.ReadAllText(Path.Combine(RepoRoot(), "docs", "sql", "DatabaseDesign-v2.sql")).Replace("\r\n", "\n");
-        Assert.Contains("DATABASE DESIGN v2.12", design);
+        Assert.Matches(@"DATABASE DESIGN v2\.\d+", design);   // the newest version itself: MoneyColumnsTests
         Assert.Contains("WHAT CHANGED IN v2.12 (EF migration \"StartWindow\")", design);
-        Assert.Contains("MigrationId LIKE N'%[_]StartWindow'", design);
+        Assert.Matches(@"MigrationId LIKE N'%\[_\]\w+'", design);   // PART 0: the newest migration itself: MoneyColumnsTests
         Assert.Contains("CONSTRAINT CK_BOOKINGS_START CHECK (" + ServisyoDbContext.BookingStartCheck + ")", design);
         Assert.Contains("IS_LATE                      AS (" + ServisyoDbContext.BookingIsLateSql + ")", design);
         Assert.Contains("MINUTES_LATE                 AS (" + ServisyoDbContext.BookingMinutesLateSql + ")", design);
@@ -764,7 +764,7 @@ public class StartWindowTests
         Assert.Contains("MigrationId LIKE N'%[_]BookingCompletionProof'", add);          // v2.11 must be there first
         Assert.Contains("ROLLBACK TRANSACTION", add);                                    // the live test keeps nothing
         var deploy = File.ReadAllText(Path.Combine(root, "tools", "make-monster-deploy.ps1"));
-        Assert.Contains("$Latest = \"StartWindow\"", deploy);
+        Assert.Matches(@"\$Latest = ""\w+""", deploy);   // the newest step itself: MoneyColumnsTests
         var check = File.ReadAllText(Path.Combine(root, "docs", "sql", "check-monster-before-deploy.sql"));
         Assert.Contains("MigrationId LIKE N'%[_]StartWindow'", check);
     }

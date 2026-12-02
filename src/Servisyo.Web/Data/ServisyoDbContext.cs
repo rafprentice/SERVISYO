@@ -28,6 +28,14 @@ public class ServisyoDbContext : DbContext
     public DbSet<SystemLog> SystemLogs => Set<SystemLog>();
     public DbSet<AdminAction> AdminActions => Set<AdminAction>();
 
+    /// Database v2.13: every peso amount is MONEY. MONEY keeps 4 decimals (DECIMAL(10,2) kept 2), so each CHECK also
+    /// says "at most 2 decimals" (centavos): ROUND(x, 2) must give the same amount back.
+    public const string ServicePriceCheck = "[PRICE] >= 0 AND [PRICE] = ROUND([PRICE], 2)";
+    public const string BookingServicePriceCheck = "[PRICE_SNAPSHOT] >= 0 AND [PRICE_SNAPSHOT] = ROUND([PRICE_SNAPSHOT], 2)";
+    public const string BookingFeeCheck = "[TOTAL_FEE] >= 0 AND [TOTAL_FEE] = ROUND([TOTAL_FEE], 2)";
+    public const string ProviderCountsCheck =
+        "[REVIEW_COUNT] >= 0 AND ([BASE_FEE] IS NULL OR ([BASE_FEE] >= 0 AND [BASE_FEE] = ROUND([BASE_FEE], 2)))";
+
     /// CK_PROVIDERS_LIMITS (database v2.6): MAX_JOBS_PER_DAY from 1 to 20 (ProviderLimits.MaxJobsPerDay).
     public const string ProviderLimitsCheck = "[MIN_NOTICE_DAYS] >= 0 AND [MAX_JOBS_PER_DAY] BETWEEN 1 AND 20";
 
@@ -75,7 +83,7 @@ public class ServisyoDbContext : DbContext
     protected override void ConfigureConventions(ModelConfigurationBuilder cb)
     {
         cb.Properties<string>().HaveMaxLength(255);   // PDF used NVARCHAR(255) for most text
-        cb.Properties<decimal>().HavePrecision(10, 2);  // money
+        cb.Properties<decimal>().HaveColumnType("money");  // database v2.13: every peso amount is MONEY (was DECIMAL(10,2))
     }
 
     protected override void OnModelCreating(ModelBuilder mb)
@@ -131,14 +139,14 @@ public class ServisyoDbContext : DbContext
                 t.HasCheckConstraint("CK_PROVIDERS_RATING", "[AVG_RATING] IS NULL OR [AVG_RATING] BETWEEN 0 AND 5");
                 t.HasCheckConstraint("CK_PROVIDERS_APPROVAL", "[APPROVAL_STATUS] IN ('Pending','Approved','Rejected')");
                 t.HasCheckConstraint("CK_PROVIDERS_LIMITS", ProviderLimitsCheck);   // database v2.6: at most 20 jobs a day
-                t.HasCheckConstraint("CK_PROVIDERS_COUNTS", "[REVIEW_COUNT] >= 0 AND ([BASE_FEE] IS NULL OR [BASE_FEE] >= 0)");   // database v2
+                t.HasCheckConstraint("CK_PROVIDERS_COUNTS", ProviderCountsCheck);   // database v2; v2.13: centavos
                 t.HasCheckConstraint("CK_PROVIDERS_STATUS", "[ACCOUNT_STATUS] IN ('Active','Suspended','Deactivated')");          // database v2.1
                 t.HasTrigger("trg_Providers_StatusCopy");  // database v2.1
                 t.HasTrigger("trg_Providers_Audit");       // database v2.10
             });
             e.Property(x => x.BusinessName).HasMaxLength(155);
             e.Property(x => x.AccountStatus).HasMaxLength(50).HasDefaultValue(AccountStatuses.Active);
-            e.Property(x => x.AvgRating).HasPrecision(2, 1);
+            e.Property(x => x.AvgRating).HasColumnType("decimal(2,1)").HasPrecision(2, 1);   // a rating, not money: stays DECIMAL
             e.Property(x => x.ApprovalStatus).HasMaxLength(50);
             e.Property(x => x.DateApplied).HasDefaultValueSql("SYSUTCDATETIME()");
             e.HasOne(x => x.User).WithOne(u => u.Provider).HasForeignKey<Provider>(x => x.UserId);
@@ -246,7 +254,7 @@ public class ServisyoDbContext : DbContext
             e.ToTable("SERVICES", t =>
             {
                 t.HasTrigger("trg_Services_Audit");
-                t.HasCheckConstraint("CK_SERVICES_PRICE", "[PRICE] >= 0");
+                t.HasCheckConstraint("CK_SERVICES_PRICE", ServicePriceCheck);   // database v2.13: centavos
                 t.HasCheckConstraint("CK_SERVICES_DURATION", "[DURATION_MINUTES] > 0");
             });
             e.Property(x => x.ServiceName).HasMaxLength(100);
@@ -264,7 +272,7 @@ public class ServisyoDbContext : DbContext
                     "[STATUS] IN ('Pending','Accepted','Rejected','In Progress','Completed','Cancelled')");
                 t.HasCheckConstraint("CK_BOOKINGS_PAYMENT", "[PAYMENT_STATUS] IN ('Unpaid','Paid','Refunded')");
                 t.HasCheckConstraint("CK_BOOKINGS_DURATION", "[TOTAL_DURATION_MINUTES] > 0");
-                t.HasCheckConstraint("CK_BOOKINGS_FEE", "[TOTAL_FEE] >= 0");   // database v2
+                t.HasCheckConstraint("CK_BOOKINGS_FEE", BookingFeeCheck);   // database v2; v2.13: centavos
                 t.HasCheckConstraint("CK_BOOKINGS_COMPLETION", BookingCompletionCheck);   // database v2.11
                 t.HasCheckConstraint("CK_BOOKINGS_START", BookingStartCheck);             // database v2.12
             });
@@ -294,7 +302,8 @@ public class ServisyoDbContext : DbContext
 
         mb.Entity<BookingService>(e =>
         {
-            e.ToTable("BOOKING_SERVICES");
+            e.ToTable("BOOKING_SERVICES", t =>
+                t.HasCheckConstraint("CK_BOOKING_SERVICES_PRICE", BookingServicePriceCheck));   // database v2.13
             e.HasOne(x => x.Booking).WithMany(b => b.Services).HasForeignKey(x => x.BookingId);
             e.HasOne(x => x.Service).WithMany().HasForeignKey(x => x.ServiceId);
             e.HasIndex(x => new { x.BookingId, x.ServiceId }).IsUnique();
