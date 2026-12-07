@@ -494,3 +494,10 @@ graphify-out/
 servisyo-publish.zip
 deploy*.sql
 publish/
+
+# local files that never belong in Git (added Dec 2026)
+*.zip
+*.bak
+objs
+/SERVISYO/
+deploy*.sql
