@@ -153,6 +153,17 @@ public class ProviderNameChangeRequest
     public string? MiddleName { get; set; }
     public string LastName { get; set; } = string.Empty;
 
+    /// Database v2.14: a request covers the whole locked profile, so it also keeps the requested business name, phone
+    /// number, address and base fee (all four, or none for a name-only request sent before v2.14). Only the NEW values
+    /// are kept: the current ones stay in USERS / SERVICE_PROVIDERS (one fact, one place).
+    public string? BusinessName { get; set; }
+    public string? PhoneNumber { get; set; }
+    public string? Address { get; set; }
+    public decimal? BaseFee { get; set; }
+
+    /// True for a v2.14 request (name + business details); false for a name-only request sent before v2.14.
+    public bool IsProfileRequest => BusinessName is not null;
+
     /// Why (for example "Married, new last name" or "Spelling mistake"). Required.
     public string Reason { get; set; } = string.Empty;
     public string Status { get; set; } = NameChangeStatuses.Pending;
@@ -280,16 +291,18 @@ public class Message
 
 /// ADMIN_ACTIONS: one row per important administrator action. Database v2.2: the target is stored in the ONE column
 /// that matches TARGET_TYPE, and each of those columns is a real FOREIGN KEY (CK_ADMIN_ACTIONS_TARGET keeps exactly one filled).
+/// Database v2.15: a fifth target, ADMIN (TARGET_ADMIN_ID -> USERS): another administrator's account.
 public class AdminAction
 {
     public int ActionId { get; set; }
     public int AdminUserId { get; set; }
     public string ActionType { get; set; } = string.Empty;
-    public string TargetType { get; set; } = string.Empty;   // AdminTargetTypes: CUSTOMER | SERVICE_PROVIDER | REVIEW | CATEGORY
+    public string TargetType { get; set; } = string.Empty;   // AdminTargetTypes: CUSTOMER | SERVICE_PROVIDER | REVIEW | CATEGORY | ADMIN
     public int? TargetCustomerId { get; set; }              // -> CUSTOMERS          (TARGET_TYPE = CUSTOMER)
     public int? TargetProviderId { get; set; }              // -> SERVICE_PROVIDERS  (TARGET_TYPE = SERVICE_PROVIDER)
     public int? TargetReviewId { get; set; }                // -> REVIEWS            (TARGET_TYPE = REVIEW)
     public int? TargetCategoryId { get; set; }              // -> SERVICE_CATEGORIES (TARGET_TYPE = CATEGORY)
+    public int? TargetAdminId { get; set; }                 // -> USERS, an administrator (TARGET_TYPE = ADMIN, v2.15)
     public string? Reason { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
@@ -298,8 +311,9 @@ public class AdminAction
     public Provider? TargetProvider { get; set; }
     public Review? TargetReview { get; set; }
     public ServiceCategory? TargetCategory { get; set; }
+    public User? TargetAdmin { get; set; }
 
-    /// The four kinds of target, each filling only its own column.
+    /// The five kinds of target, each filling only its own column.
     public static AdminAction ForCustomer(int adminUserId, string actionType, int customerId, string? reason) =>
         new() { AdminUserId = adminUserId, ActionType = actionType, TargetType = AdminTargetTypes.Customer, TargetCustomerId = customerId, Reason = reason };
 
@@ -311,6 +325,10 @@ public class AdminAction
 
     public static AdminAction ForCategory(int adminUserId, string actionType, int categoryId, string? reason) =>
         new() { AdminUserId = adminUserId, ActionType = actionType, TargetType = AdminTargetTypes.Category, TargetCategoryId = categoryId, Reason = reason };
+
+    /// Database v2.15: another administrator's account (its USER_ID), e.g. "Account Suspended" on Admin > Users > Admins.
+    public static AdminAction ForAdmin(int adminUserId, string actionType, int targetAdminUserId, string? reason) =>
+        new() { AdminUserId = adminUserId, ActionType = actionType, TargetType = AdminTargetTypes.Admin, TargetAdminId = targetAdminUserId, Reason = reason };
 }
 
 /// ADMIN_ACTIONS.TARGET_TYPE (database v2.2: there is no "USER" any more).
@@ -320,6 +338,7 @@ public static class AdminTargetTypes
     public const string ServiceProvider = "SERVICE_PROVIDER";
     public const string Review = "REVIEW";
     public const string Category = "CATEGORY";
+    public const string Admin = "ADMIN";                    // database v2.15: an administrator account (USERS)
 
-    public static readonly IReadOnlyList<string> All = new[] { Customer, ServiceProvider, Review, Category };
+    public static readonly IReadOnlyList<string> All = new[] { Customer, ServiceProvider, Review, Category, Admin };
 }

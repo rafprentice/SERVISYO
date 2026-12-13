@@ -31,8 +31,8 @@ public static class NotificationKinds
         Application => "Provider Application",
         DayOff => "Day Off",
         DayOffNew => "Day Off Request",
-        NameChange => "Name Change",
-        NameChangeNew => "Name Change Request",
+        NameChange => "Profile Change",                       // database v2.14: a name change became a profile change
+        NameChangeNew => "Profile Change Request",
         _ => "Notification"
     };
 

@@ -13,6 +13,7 @@
 #   - every step (migration) runs in one transaction with XACT_ABORT ON: a step that fails changes nothing
 #   - a step only runs when every earlier step is already there, so nothing is put on top of a failed step
 #   - OneDayOffPerDate (v2.5) stops with a clear message if two providers already have the same day off
+#   - ProviderProfileRequests (v2.14) stops with a clear message if a provider has the same service name twice in one category
 #   - ANSI_NULLS and QUOTED_IDENTIFIER are ON first (the filtered UNIQUE indexes of v2.7 / v2.8 need them)
 #   - the last check says whether the database is complete
 #   - safe to import again: steps that are already there are skipped
@@ -23,7 +24,7 @@ $Server = "(localdb)\MSSQLLocalDB"
 $Main = "SERVISYO"
 $Web = "src\Servisyo.Web"
 $MigDir = "$Web\Migrations"
-$Latest = "MoneyColumns"  # database v2.13 (tools\add-money-columns.ps1)
+$Latest = "ServicePriceLimit"  # database v2.16 (tools\add-service-price-limit.ps1)
 
 function Conn([string]$db) { "Server=$Server;Database=$db;Trusted_Connection=True;TrustServerCertificate=True" }
 function Say([string]$text) { Write-Host ""; Write-Host "== $text" -ForegroundColor Cyan }
@@ -83,6 +84,13 @@ function Add-DeployGuards([string]$sql) {
             [void]$sb.Append("    THROW 50002, N'SERVISYO: two or more providers already have the same day off, but only one provider may be off per date. Remove the extra day off on that provider''s Availability page, then import this file again. This step changed nothing.', 1;$nl")
             [void]$sb.Append("END;$nl")
         }
+        if ($id -like "*_ProviderProfileRequests") {
+            [void]$sb.Append("IF NOT EXISTS (SELECT * FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'$id')$nl")
+            [void]$sb.Append("   AND EXISTS (SELECT 1 FROM [SERVICES] GROUP BY [PROVIDER_ID], [CATEGORY_ID], [SERVICE_NAME] HAVING COUNT(*) > 1)$nl")
+            [void]$sb.Append("BEGIN$nl")
+            [void]$sb.Append("    THROW 50004, N'SERVISYO: a provider has the same service name twice in one category, which v2.14 does not allow. Run check-monster-before-deploy.sql to see which, rename or move one of them (My Services > Edit Service), then import this file again. This step changed nothing.', 1;$nl")
+            [void]$sb.Append("END;$nl")
+        }
         $pos = $begins[$i].Index + $begins[$i].Length
     }
     [void]$sb.Append($sql.Substring($pos).TrimEnd())
@@ -103,10 +111,10 @@ function Add-DeployGuards([string]$sql) {
 # ---------------------------------------------------------------- 0. the laptop must be on the latest database first
 if (-not (Test-Path "$Web\Servisyo.Web.csproj")) { Stop-Here "run this from the SERVISYO folder (the one with src and tools)." }
 $mig = Get-ChildItem $MigDir -Filter "*_$Latest.cs" -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike "*.Designer.cs" } | Select-Object -Last 1
-if (-not $mig) { Stop-Here "the $Latest migration is missing. Run tools\add-start-window.ps1 first." }
+if (-not $mig) { Stop-Here "the $Latest migration is missing. Run tools\add-service-price-limit.ps1 first." }
 $migId = [System.IO.Path]::GetFileNameWithoutExtension($mig.Name)
 if ((Scalar $Main "SELECT COUNT(*) FROM dbo.__EFMigrationsHistory WHERE MigrationId = N'$migId'") -ne 1) {
-    Stop-Here "your local SERVISYO database is not on $migId yet. Run tools\add-start-window.ps1 first and test the site."
+    Stop-Here "your local SERVISYO database is not on $migId yet. Run tools\add-service-price-limit.ps1 first and test the site."
 }
 Say "Code: branch $(git rev-parse --abbrev-ref HEAD), last commit $(git log -1 --format='%h %s')"
 $dirty = git status --porcelain

@@ -16,10 +16,14 @@
         <h1 class="sv-dash__title">Admin Dashboard</h1>
         <p class="sv-dash__sub">Platform-wide overview. Manage users, providers, bookings, and reviews.</p>
     </div>
-    @* opens the print-ready monthly report in a new tab and shows the print window ("Save as PDF") *@
-    <a class="sv-btn sv-btn--primary sv-btn--sm" href="@Url.Action("Summary", "AdminReports", new { print = true })" target="_blank" rel="noopener">
-        @Icons.Svg("file-text", 16) Export PDF Report
-    </a>
+    <div class="sv-dash__acts">
+        @* database v2.15: administrators are created only by a signed-in administrator *@
+        <a class="sv-btn sv-btn--outline sv-btn--sm" href="@Url.Action("RegisterAdmin", "AdminUsers")">+ Register Admin</a>
+        @* opens the print-ready monthly report (Dashboard / Summary / Details, any month) in a new tab with the print window *@
+        <a class="sv-btn sv-btn--primary sv-btn--sm" href="@Url.Action("Summary", "AdminReports", new { type = "dashboard", print = true })" target="_blank" rel="noopener">
+            @Icons.Svg("file-text", 16) Export PDF Report
+        </a>
+    </div>
 </div>
 
 <!-- Needs admin attention: only rows that are really waiting. Live: fetched again when a provider sends or cancels a

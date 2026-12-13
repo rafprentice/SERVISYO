@@ -138,8 +138,15 @@ public class ProviderProfilePageViewModel
     public string? FlashMessage { get; set; }
     public bool FlashIsError { get; set; }
 
-    /// Database v2.8: the "Name on Your Account" card (approved providers ask an administrator to change their name).
+    /// Database v2.8: the "Name on Your Account" card (approved providers ask an administrator to change their name);
+    /// v2.14: "Locked Profile Details" (name, business name, phone, address and base fee in one request).
     public NameChangeSectionViewModel? NameChange { get; set; }
+
+    /// Database v2.14: the Change Password card. Problems per box (the typed passwords are never shown again).
+    public IReadOnlyDictionary<string, string> PasswordErrors { get; set; } = new Dictionary<string, string>();
+    public string? PasswordFormError { get; set; }
+    public bool PasswordHasProblems => PasswordErrors.Count > 0 || PasswordFormError is not null;
+    public string? PasswordErrorFor(string field) => PasswordErrors.TryGetValue(field, out var message) ? message : null;
 
     /// "Marco's Plumbing Works · Cebu City" (SERVISYO serves Cebu City only).
     public string HeaderLine => $"{BusinessName} · {ServiceArea.City}";
@@ -148,6 +155,25 @@ public class ProviderProfilePageViewModel
 }
 
 public record ProviderProfilePageResult(ProviderDashboardAccess Access, ProviderProfilePageViewModel? Page);
+
+/// Database v2.14: the Change Password card of the provider's My Profile. Nothing here says WHO: that is the signed-in user.
+/// The typed passwords are never sent back to the page.
+public class ProviderPasswordForm
+{
+    public string? CurrentPassword { get; set; }
+    public string? NewPassword { get; set; }
+    public string? ConfirmPassword { get; set; }
+}
+
+/// The messages of a password change (the same wording as Customer > My Profile > Security).
+public static class PasswordChangeMessages
+{
+    public const string CurrentMissing = "Enter your current password.";
+    public const string CurrentWrong = "Your current password is incorrect.";
+    public const string SameAsCurrent = "Choose a new password that is different from your current one.";
+    public const string NoMatch = "The passwords do not match.";
+    public const string Changed = "Your password was changed.";
+}
 
 public record ProviderProfileSaveResult(
     ProviderDashboardAccess Access,

@@ -74,6 +74,44 @@ public class MiddleNameTests
         Assert.Equal(0, await db.Users.CountAsync());
     }
 
+    /// Database v2.14: the middle name is optional for providers too (usp_RegisterProvider no longer requires it).
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task RegisterProvider_WithoutAMiddleName_IsAccepted(string? middle)
+    {
+        var auth = NewAuth(out var db);
+
+        var result = await auth.RegisterProviderAsync(Provider(middle));
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Null((await db.Users.SingleAsync()).MiddleName);
+    }
+
+    [Fact]
+    public void TheMiddleNameBox_IsNotRequired_AndSaysOptional()
+    {
+        var property = typeof(RegisterBaseViewModel).GetProperty("MiddleName")!;
+        Assert.Null(property.GetCustomAttribute<RequiredAttribute>());
+        Assert.Equal("Middle name (optional)", property.GetCustomAttribute<DisplayAttribute>()!.Name);
+        Assert.Empty(MiddleNameErrors(null));          // an empty box is posted as null (MVC turns "" into null)
+    }
+
+    [Theory]
+    [InlineData("C4stro")]
+    [InlineData("Cruz!")]
+    public async Task RegisterProvider_RefusesAMiddleNameThatIsNotLetters(string middle)
+    {
+        var auth = NewAuth(out var db);
+
+        var result = await auth.RegisterProviderAsync(Provider(middle));
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(InputRules.NameMessage, result.Error);
+        Assert.Equal(0, await db.Users.CountAsync());
+    }
+
     [Fact]
     public async Task RegisterProvider_AcceptsCastro()
     {

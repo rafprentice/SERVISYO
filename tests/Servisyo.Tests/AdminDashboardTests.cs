@@ -61,7 +61,7 @@ public class AdminAttentionTests
         Assert.Equal(6, rows.Count);
         Assert.Equal("1 provider day-off request awaiting approval", rows[0].Text);
         Assert.Equal("Review Day Offs", rows[0].ActionLabel);
-        Assert.Equal("1 name change request pending review", rows[1].Text);
+        Assert.Equal("1 profile change request pending review", rows[1].Text);
         Assert.Equal("Review Requests", rows[1].ActionLabel);
         Assert.Equal("1 new service provider application pending", rows[2].Text);
         Assert.Equal("Review Providers", rows[2].ActionLabel);
@@ -79,7 +79,7 @@ public class AdminAttentionTests
         var rows = Build(3, 2, 2, 2, 0, 3, 4);
 
         Assert.Equal("3 provider day-off requests awaiting approval", rows[0].Text);
-        Assert.Equal("2 name change requests pending review", rows[1].Text);
+        Assert.Equal("2 profile change requests pending review", rows[1].Text);   // database v2.14: profile change requests
         Assert.Equal("2 new service provider applications pending", rows[2].Text);
         Assert.Equal("2 suspended accounts requiring review", rows[3].Text);
         Assert.Equal("3 flagged reviews need moderation", rows[4].Text);
@@ -418,7 +418,7 @@ public class AdminDashboardRequestCountTests
             },
             a =>
             {
-                Assert.Equal("1 name change request pending review", a.Text);
+                Assert.Equal("1 profile change request pending review", a.Text);
                 Assert.Equal(AdminAttentionAction.NameChangeList, a.Action);
             },
             a =>
@@ -438,7 +438,11 @@ public class AdminDashboardRequestCountTests
         db.Providers.Add(liza);
         await db.SaveChangesAsync();
         var requests = new NameChangeRequestService(db);
-        Assert.True((await requests.RequestAsync(liza.UserId, new NameChangeForm { FirstName = "Liza", MiddleName = "Lim", LastName = "Uy", Reason = "Married" })).Done);
+        Assert.True((await requests.RequestAsync(liza.UserId, new NameChangeForm
+        {
+            FirstName = "Liza", MiddleName = "Lim", LastName = "Uy", Reason = "Married",
+            BusinessName = "Liza Works", PhoneNumber = "09171234567", Address = CebuLocations.All[0].Full, BaseFee = 500m   // database v2.14
+        })).Done);
         var dashboard = new AdminDashboardService(db, new FixedClock());
 
         Assert.Single((await dashboard.GetAsync(admin.UserId))!.Attention);

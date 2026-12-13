@@ -53,6 +53,17 @@ public class ServisyoDbContext : DbContext
     public const string NameChangeOnePendingIndex = "UX_PROVIDER_NAME_CHANGE_REQUESTS_ONE_PENDING";
     public const string NameChangeOnePendingFilter = "[STATUS] = 'Pending'";
 
+    /// CK_PROVIDER_NAME_CHANGE_REQUESTS_PROFILE (database v2.14): a request keeps the requested business name, phone,
+    /// address and base fee all together (a profile change request), or none of them (a name-only request from before
+    /// v2.14). The base fee follows the registration rule: 1 to 100,000 PHP, centavos only (BaseFeeRules).
+    public const string NameChangeProfileCheck =
+        "([BUSINESS_NAME] IS NULL AND [PHONE_NUMBER] IS NULL AND [ADDRESS] IS NULL AND [BASE_FEE] IS NULL) OR ([BUSINESS_NAME] IS NOT NULL AND [PHONE_NUMBER] IS NOT NULL AND [ADDRESS] IS NOT NULL AND [BASE_FEE] IS NOT NULL AND [BASE_FEE] >= 1 AND [BASE_FEE] <= 100000 AND [BASE_FEE] = ROUND([BASE_FEE], 2))";
+
+    /// UX_SERVICES_PROVIDER_CATEGORY_NAME (database v2.14): one provider cannot have two services with the same name in
+    /// the same category (the same name in ANOTHER category is fine). The database's case-insensitive collation makes
+    /// "Aircon Cleaning" and "aircon cleaning" the same name; the app also counts inner spaces once (ServiceRules).
+    public const string ServiceNameIndex = "UX_SERVICES_PROVIDER_CATEGORY_NAME";
+
     /// CK_BOOKINGS_COMPLETION (database v2.11): the proof of a finished job is all or nothing, and only on a Completed
     /// booking (with a message that is not blank). A job completed before v2.11 has no proof (all three NULL).
     public const string BookingCompletionCheck =
@@ -77,8 +88,13 @@ public class ServisyoDbContext : DbContext
         + BookingStartMinutesSql + " <= 15 AND [LATE_REASON] IS NULL)))";
 
     /// CK_ADMIN_ACTIONS_TARGET (database v2.2): exactly one target column is filled, and it is the one TARGET_TYPE names.
+    /// Database v2.15: a fifth target, ADMIN (TARGET_ADMIN_ID -> USERS): an administrator's account suspended, deactivated,
+    /// reactivated or restored by another administrator.
     public const string AdminActionTargetCheck =
-        "([TARGET_TYPE] = 'CUSTOMER' AND [TARGET_CUSTOMER_ID] IS NOT NULL AND [TARGET_PROVIDER_ID] IS NULL AND [TARGET_REVIEW_ID] IS NULL AND [TARGET_CATEGORY_ID] IS NULL) OR ([TARGET_TYPE] = 'SERVICE_PROVIDER' AND [TARGET_CUSTOMER_ID] IS NULL AND [TARGET_PROVIDER_ID] IS NOT NULL AND [TARGET_REVIEW_ID] IS NULL AND [TARGET_CATEGORY_ID] IS NULL) OR ([TARGET_TYPE] = 'REVIEW' AND [TARGET_CUSTOMER_ID] IS NULL AND [TARGET_PROVIDER_ID] IS NULL AND [TARGET_REVIEW_ID] IS NOT NULL AND [TARGET_CATEGORY_ID] IS NULL) OR ([TARGET_TYPE] = 'CATEGORY' AND [TARGET_CUSTOMER_ID] IS NULL AND [TARGET_PROVIDER_ID] IS NULL AND [TARGET_REVIEW_ID] IS NULL AND [TARGET_CATEGORY_ID] IS NOT NULL)";
+        "([TARGET_TYPE] = 'CUSTOMER' AND [TARGET_CUSTOMER_ID] IS NOT NULL AND [TARGET_PROVIDER_ID] IS NULL AND [TARGET_REVIEW_ID] IS NULL AND [TARGET_CATEGORY_ID] IS NULL AND [TARGET_ADMIN_ID] IS NULL) OR ([TARGET_TYPE] = 'SERVICE_PROVIDER' AND [TARGET_CUSTOMER_ID] IS NULL AND [TARGET_PROVIDER_ID] IS NOT NULL AND [TARGET_REVIEW_ID] IS NULL AND [TARGET_CATEGORY_ID] IS NULL AND [TARGET_ADMIN_ID] IS NULL) OR ([TARGET_TYPE] = 'REVIEW' AND [TARGET_CUSTOMER_ID] IS NULL AND [TARGET_PROVIDER_ID] IS NULL AND [TARGET_REVIEW_ID] IS NOT NULL AND [TARGET_CATEGORY_ID] IS NULL AND [TARGET_ADMIN_ID] IS NULL) OR ([TARGET_TYPE] = 'CATEGORY' AND [TARGET_CUSTOMER_ID] IS NULL AND [TARGET_PROVIDER_ID] IS NULL AND [TARGET_REVIEW_ID] IS NULL AND [TARGET_CATEGORY_ID] IS NOT NULL AND [TARGET_ADMIN_ID] IS NULL) OR ([TARGET_TYPE] = 'ADMIN' AND [TARGET_CUSTOMER_ID] IS NULL AND [TARGET_PROVIDER_ID] IS NULL AND [TARGET_REVIEW_ID] IS NULL AND [TARGET_CATEGORY_ID] IS NULL AND [TARGET_ADMIN_ID] IS NOT NULL)";
+
+    /// CK_ADMIN_ACTIONS_TARGET_TYPE: the five kinds of target (v2.15 added ADMIN).
+    public const string AdminActionTargetTypeCheck = "[TARGET_TYPE] IN ('CUSTOMER','SERVICE_PROVIDER','REVIEW','CATEGORY','ADMIN')";
 
     protected override void ConfigureConventions(ModelConfigurationBuilder cb)
     {
@@ -214,12 +230,18 @@ public class ServisyoDbContext : DbContext
             {
                 t.HasCheckConstraint("CK_PROVIDER_NAME_CHANGE_REQUESTS_STATUS", NameChangeStatusCheck);
                 t.HasCheckConstraint("CK_PROVIDER_NAME_CHANGE_REQUESTS_DECISION", NameChangeDecisionCheck);
+                t.HasCheckConstraint("CK_PROVIDER_NAME_CHANGE_REQUESTS_PROFILE", NameChangeProfileCheck);   // database v2.14
                 t.HasTrigger("trg_NameChangeRequests_Audit");  // database v2.10
             });
             e.HasKey(x => x.RequestId);
             e.Property(x => x.FirstName).HasMaxLength(100);      // the same sizes as USERS
             e.Property(x => x.MiddleName).HasMaxLength(100);
             e.Property(x => x.LastName).HasMaxLength(100);
+            // database v2.14: the requested business details, the same sizes as SERVICE_PROVIDERS / USERS
+            e.Property(x => x.BusinessName).HasMaxLength(155);
+            e.Property(x => x.PhoneNumber).HasMaxLength(11);     // always 09XXXXXXXXX
+            e.Property(x => x.Address).HasMaxLength(255);
+            e.Ignore(x => x.IsProfileRequest);                   // worked out from BUSINESS_NAME, not stored
             e.Property(x => x.Status).HasMaxLength(20).HasDefaultValue(NameChangeStatuses.Pending);
             e.Property(x => x.RequestedAt).HasDefaultValueSql("SYSUTCDATETIME()");
             e.HasOne(x => x.Provider).WithMany(p => p.NameChangeRequests).HasForeignKey(x => x.ProviderId);
@@ -260,6 +282,9 @@ public class ServisyoDbContext : DbContext
             e.Property(x => x.ServiceName).HasMaxLength(100);
             e.HasOne(x => x.Provider).WithMany(p => p.Services).HasForeignKey(x => x.ProviderId);
             e.HasOne(x => x.Category).WithMany().HasForeignKey(x => x.CategoryId);
+            // database v2.14: one name per provider per category (it also serves the PROVIDER_ID foreign key, so EF
+            // drops the old single-column index IX_SERVICES_PROVIDER_ID)
+            e.HasIndex(x => new { x.ProviderId, x.CategoryId, x.ServiceName }).IsUnique().HasDatabaseName(ServiceNameIndex);
         });
 
         mb.Entity<Booking>(e =>
@@ -384,7 +409,7 @@ public class ServisyoDbContext : DbContext
             e.ToTable("ADMIN_ACTIONS", t =>
             {
                 // database v2.2: a specific target type, and exactly one FOREIGN KEY column filled - the one it names
-                t.HasCheckConstraint("CK_ADMIN_ACTIONS_TARGET_TYPE", "[TARGET_TYPE] IN ('CUSTOMER','SERVICE_PROVIDER','REVIEW','CATEGORY')");
+                t.HasCheckConstraint("CK_ADMIN_ACTIONS_TARGET_TYPE", AdminActionTargetTypeCheck);     // v2.15: + ADMIN
                 t.HasCheckConstraint("CK_ADMIN_ACTIONS_TARGET", AdminActionTargetCheck);
             });
             e.Property(x => x.ActionType).HasMaxLength(50);
@@ -396,6 +421,8 @@ public class ServisyoDbContext : DbContext
             e.HasOne(x => x.TargetProvider).WithMany().HasForeignKey(x => x.TargetProviderId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.TargetReview).WithMany().HasForeignKey(x => x.TargetReviewId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.TargetCategory).WithMany().HasForeignKey(x => x.TargetCategoryId).OnDelete(DeleteBehavior.Restrict);
+            // database v2.15: another administrator's account (Admin > Users > Admins)
+            e.HasOne(x => x.TargetAdmin).WithMany().HasForeignKey(x => x.TargetAdminId).OnDelete(DeleteBehavior.Restrict);
         });
 
         // Column names: UPPER_SNAKE_CASE (e.g. CreatedAt -> CREATED_AT), like the PDF.

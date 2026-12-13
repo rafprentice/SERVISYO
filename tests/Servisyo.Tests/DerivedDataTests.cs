@@ -154,8 +154,8 @@ public class DerivedDataTests
         Assert.Contains("CREATE TABLE PAYMENTS_DTL", design);
         Assert.DoesNotContain("CREATE TABLE NOTIFICATIONS", design);
         Assert.Matches(@"MigrationId LIKE N'%\[_\]\w+'", design);   // PART 0: the newest migration itself: MoneyColumnsTests
-        // the same SQL as the migration (the migration only wraps it in EXEC); v2.7, v2.8 and v2.12 added parts to usp_GetNotifications
-        var proc = StartWindowSql.GetNotifications212;
+        // the same SQL as the migration (the migration only wraps it in EXEC); v2.7, v2.8, v2.12 and v2.14 changed usp_GetNotifications
+        var proc = ProviderProfileSql.GetNotifications;
         var body = proc["EXEC(N'".Length..proc.LastIndexOf("')", StringComparison.Ordinal)].Replace("''", "'");
         Assert.Contains(body.Replace("\r\n", "\n").Trim(), design.Replace("\r\n", "\n"));
     }

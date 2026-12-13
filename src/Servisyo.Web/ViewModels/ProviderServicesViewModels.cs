@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace Servisyo.Web.ViewModels;
 
@@ -50,6 +51,38 @@ public class EditServiceForm
     public decimal? Price { get; set; }
 }
 
+/// Database v2.14: the name and price rules of Add New Service and Edit Service (usp_AddService checks the same).
+///   - one provider cannot have two services with the same name in the SAME category ("Aircon Cleaning" under Cleaning
+///     twice); the same name in another category is fine. Capital letters and extra spaces do not make a new name.
+///   - a price is more than 0 and at least the provider's base fee (BASE_FEE, e.g. 500 -> 500 or more). A price saved
+///     before v2.14 that is lower stays as it is until the provider changes that price.
+public static class ServiceRules
+{
+    public const string DuplicateMessage = "You already have a service with this name under this category.";
+    public const string PriceMissing = "Enter a price, for example 800.";
+    public const string PriceNotPositive = "The price must be more than ₱0.";
+
+    /// v2.16: a service costs at most 100,000 PHP, the same as the highest base fee (BaseFeeRules.Max); usp_AddService too.
+    public const decimal MaxPrice = 100_000m;
+    public const string PriceTooHigh = "The price can be at most ₱100,000.00.";
+
+    private static readonly Regex Spaces = new(@"\s+", RegexOptions.Compiled);
+
+    /// "The price must be at least your base fee (₱500.00)."
+    public static string BelowBaseFee(decimal baseFee) =>
+        $"The price must be at least your base fee (₱{baseFee.ToString("N2", CultureInfo.InvariantCulture)}).";
+
+    /// "  Aircon   Cleaning " -> "Aircon Cleaning" (what is saved).
+    public static string NormalizeName(string? name) => Spaces.Replace((name ?? string.Empty).Trim(), " ");
+
+    /// Two names are the same when they only differ in capital letters or spaces.
+    public static bool SameName(string? a, string? b) =>
+        string.Equals(NormalizeName(a), NormalizeName(b), StringComparison.OrdinalIgnoreCase);
+
+    /// The lowest price a provider may set: the base fee (a provider without one: anything more than 0).
+    public static decimal? MinPrice(decimal? baseFee) => baseFee is > 0 ? baseFee : null;
+}
+
 /// A service that is part of an active booking (Pending, Accepted or In Progress: ActiveBookingRules) cannot be edited,
 /// so its price cannot change while a customer is waiting for, or getting, the job.
 public static class ServiceEditRules
@@ -96,6 +129,11 @@ public class ServicesPageViewModel
     /// Active categories the provider can pick from in the Add dialog.
     public IReadOnlyList<CategoryChoice> Categories { get; set; } = Array.Empty<CategoryChoice>();
     public IReadOnlyList<(int Minutes, string Label)> DurationOptions { get; set; } = Array.Empty<(int, string)>();
+
+    /// Database v2.14: the provider's base fee, the lowest price a new or changed price may have (null: none saved).
+    public decimal? BaseFee { get; set; }
+    public decimal? MinPrice => ServiceRules.MinPrice(BaseFee);
+    public string? MinPriceText => MinPrice is decimal m ? "₱" + m.ToString("N2", CultureInfo.InvariantCulture) : null;
 
     // the Add dialog: closed normally; open again (with what was typed and the problems) when the server rejected it
     public bool ShowAddDialog { get; set; }

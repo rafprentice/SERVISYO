@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Servisyo.Web.Data;
 using Servisyo.Web.Helpers;
@@ -16,6 +17,11 @@ public interface IProviderProfileService
     /// Saves the Business Information form for the signed-in provider. Everything is checked first;
     /// if anything is wrong nothing at all is saved.
     Task<ProviderProfileSaveResult> SaveAsync(int userId, ProviderProfileForm form, CancellationToken ct = default);
+
+    /// Database v2.14: Change Password on My Profile. The current password must be right; the new one follows the
+    /// registration rule (PasswordRules: 8+ characters, a letter and a number). trg_Users_Audit writes
+    /// "... updated User #N: password changed." (never the password itself).
+    Task<ProviderProfileSaveResult> ChangePasswordAsync(int userId, ProviderPasswordForm form, CancellationToken ct = default);
 }
 
 public class ProviderProfileService : IProviderProfileService
@@ -27,11 +33,13 @@ public class ProviderProfileService : IProviderProfileService
 
     private readonly ServisyoDbContext _db;
     private readonly ILogger<ProviderProfileService> _logger;
+    private readonly IPasswordHasher<User> _hasher;
 
-    public ProviderProfileService(ServisyoDbContext db, ILogger<ProviderProfileService>? logger = null)
+    public ProviderProfileService(ServisyoDbContext db, ILogger<ProviderProfileService>? logger = null, IPasswordHasher<User>? hasher = null)
     {
         _db = db;
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<ProviderProfileService>.Instance;
+        _hasher = hasher ?? new PasswordHasher<User>();
     }
 
     private static readonly IReadOnlyDictionary<string, string> NoErrors = new Dictionary<string, string>();
@@ -221,4 +229,54 @@ public class ProviderProfileService : IProviderProfileService
 
     private Task<bool> EmailUsedByAnotherAsync(string normalizedEmail, int userId, CancellationToken ct) =>
         _db.Users.AsNoTracking().AnyAsync(u => u.UserId != userId && u.Email == normalizedEmail, ct);
+    // ------------------------------------------------------------------ password (database v2.14)
+
+    public async Task<ProviderProfileSaveResult> ChangePasswordAsync(int userId, ProviderPasswordForm form, CancellationToken ct = default)
+    {
+        // The provider is found from the SIGNED-IN user id only, and only an Active, Approved provider uses My Profile.
+        var provider = await _db.Providers.Include(x => x.User)
+            .Where(x => x.UserId == userId
+                     && x.User.Role == Roles.ServiceProvider
+                     && x.User.AccountStatus == AccountStatuses.Active)
+            .FirstOrDefaultAsync(ct);
+        var access = AccessOf(provider?.ApprovalStatus);
+        if (provider is null || access != ProviderDashboardAccess.Allowed) return new(access, false, NoErrors, string.Empty);
+
+        var user = provider.User;
+        var errors = new Dictionary<string, string>();
+
+        // the current password must be right (so a stolen, still-signed-in browser cannot lock the owner out)
+        var current = form.CurrentPassword ?? string.Empty;
+        var currentOk = false;
+        if (current.Length == 0)
+            errors["CurrentPassword"] = PasswordChangeMessages.CurrentMissing;
+        else
+        {
+            currentOk = _hasher.VerifyHashedPassword(user, user.PasswordHash, current) != PasswordVerificationResult.Failed;
+            if (!currentOk)
+            {
+                errors["CurrentPassword"] = PasswordChangeMessages.CurrentWrong;
+                _logger.LogWarning("Provider {ProviderId}: wrong current password while changing the password.", provider.ProviderId);
+            }
+        }
+
+        var newPassword = form.NewPassword ?? string.Empty;
+        var newProblem = PasswordRules.Check(newPassword);
+        if (newProblem is not null)
+            errors["NewPassword"] = newProblem;
+        else if (currentOk && string.Equals(newPassword, current, StringComparison.Ordinal))
+            errors["NewPassword"] = PasswordChangeMessages.SameAsCurrent;
+
+        if (!errors.ContainsKey("NewPassword") && !string.Equals(newPassword, form.ConfirmPassword ?? string.Empty, StringComparison.Ordinal))
+            errors["ConfirmPassword"] = PasswordChangeMessages.NoMatch;
+
+        if (errors.Count > 0) return new(ProviderDashboardAccess.Allowed, false, errors, "Please fix the highlighted fields.");
+
+        // only the hash is saved; the USERS audit trigger writes "... updated User #N: password changed."
+        user.PasswordHash = _hasher.HashPassword(user, newPassword);
+        await _db.SaveChangesAsync(ct);
+
+        _logger.LogInformation("Provider {ProviderId} changed their password.", provider.ProviderId);
+        return new(ProviderDashboardAccess.Allowed, true, NoErrors, PasswordChangeMessages.Changed);
+    }
 }

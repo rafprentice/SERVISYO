@@ -1,70 +1,75 @@
-# Provider > My Profile — implementation notes
+# Provider improvements (database v2.14, "ProviderProfileRequests")
 
-Page: **My Profile** in the provider sidebar → `/provider/profile`.
+Four changes, one database update (`tools\add-provider-profile.ps1`).
 
-## What it does
+## 1. Registration: optional middle name, base fee more than 0
+- **Middle name (optional)** on the provider form (the customer form already allowed it). When one is typed it must
+  be letters only and at least 2 characters (`InputRules`, `AuthService.CheckCommon`).
+- `usp_RegisterProvider` v2.14: no more *"Please enter your middle name."*; a middle name that is given has 2+ characters.
+- **Base fee**: required, **1 to 100,000 PHP** (`BaseFeeRules`), saved as MONEY with centavos. The procedure said
+  0 to 1,000,000 before; now it says *"Enter a base fee from 1 to 100,000."* like the website.
 
-| Part | Behaviour |
+## 2. Add New Service: one name per category, a price from the base fee up
+| Rule | Website (`ProviderOfferingsService`) | Database |
+|---|---|---|
+| Same provider + same name + **same category** = refused | *"You already have a service with this name under this category."* | `UX_SERVICES_PROVIDER_CATEGORY_NAME` UNIQUE (PROVIDER_ID, CATEGORY_ID, SERVICE_NAME); `usp_AddService` 50126 |
+| Same name in **another** category | allowed | allowed |
+| Capital letters / extra spaces | "pipe   REPAIR" = "Pipe Repair" | case-insensitive collation; the procedure counts inner spaces once |
+| Price 0 or negative | *"The price must be more than ₱0."* | `usp_AddService` 50124 |
+| Price below the base fee | *"The price must be at least your base fee (₱500.00)."* | `usp_AddService` 50124, the same words |
+
+- The Add dialog's price box starts at the base fee (`min`) and says *"At least your base fee (₱500.00)."*
+- **Existing services are not changed.** A price saved before v2.14 that is below the base fee (or 0) stays; the
+  website checks the base fee only when the price is **changed** (Edit Service). Renaming such a service is fine.
+- `CK_SERVICES_PRICE` stays `>= 0` (older rows stay valid); the app and the procedure refuse 0 for new prices.
+- The new index also serves the PROVIDER_ID foreign key, so EF drops the old `IX_SERVICES_PROVIDER_ID`.
+- If two people save the same name at the same moment, the index refuses the second and the form shows the same message.
+
+## 3. Request Name Change → Request Profile Change
+The provider's My Profile card **Locked Profile Details** lists the saved name, business name, phone number, address
+and base fee. **Request Profile Change** opens a form filled with those values:
+
+| Field | Rule |
 |---|---|
-| Header card | Initials avatar, name, "Business · City", and the **Profile Strength** bar with the hint ("Add a profile photo to reach 100%"). Uses the *same six checks as the dashboard card* (service, availability, bio, photo, address + city, phone), so the two always agree. |
-| Business Information form | Full Name, Business Name, Phone Number, Email Address, City / Location, Address (optional), About / Bio, **Save Changes**. Everything is checked first; if any box is wrong **nothing** is saved and the form comes back with what you typed plus a message under each problem. |
-| Services Offered | Pills for the provider's own **active** services (in the order they were added). Empty → link to My Services. |
-| Reviews | The latest 3 **visible** reviews of this provider (removed/flagged ones are hidden): stars, score, comment, "Customer name · date". Empty → "No reviews yet…". |
-| After saving | Redirect back with a green "Your profile was updated." A refresh never sends the form twice. |
+| First / Last name | required, letters only, at most 100 |
+| Middle name | optional; letters only, 2+ characters when given |
+| Business name | required, with letters, at most 155 |
+| Phone number | Philippine mobile `09XXXXXXXXX` or `+639XXXXXXXXX` (saved as 09...) |
+| Address | one of the Cebu City addresses of the registration form (an older saved address may be kept) |
+| Base fee | 1 to 100,000 PHP |
+| Reason | required, at most 255 |
 
-## Rules and where each is enforced
+At least one value must be different (*"Nothing was changed..."*). One waiting request per provider (as before).
+**About / Bio** is not part of the request: the provider still edits it directly.
 
-| Rule | Where |
-|---|---|
-| Only a signed-in Service Provider reaches the page | `[Authorize(Roles = "Service Provider")]` |
-| Only an **Active + Approved** provider can open or save (suspended/deactivated are signed out, pending go to the pending page, rejected to the dashboard message) | `ProviderProfileService.AccessOf` / `Denied()` in the controller |
-| A provider can only edit **their own** profile | The form has no id at all; the provider and its user account are found from the sign-in cookie |
-| Approval status, rating, review count, notice days, jobs/day, role, account status can **not** be changed here | They are not on the form and the service never writes them (tested) |
-| Email is the sign-in name → must be valid, lower-cased, ≤ 155 chars and **unique** | Checked before saving (case-insensitive); the unique index in the database is the backstop, and a clash at the last moment shows the same message |
-| Name ≤ 155, business ≤ 155, phone ≤ 15 characters, city ≤ 50, address ≤ 255, bio ≤ 255 | Same limits as the database columns and the registration forms |
-| CSRF | `[ValidateAntiForgeryToken]` + the form tag helper |
+**Database:** `PROVIDER_NAME_CHANGE_REQUESTS` keeps the name it had, plus `BUSINESS_NAME`, `PHONE_NUMBER`, `ADDRESS`,
+`BASE_FEE` (only the NEW values; the current ones stay in USERS / SERVICE_PROVIDERS). CHECK
+`CK_PROVIDER_NAME_CHANGE_REQUESTS_PROFILE`: all four filled (base fee 1 to 100,000, centavos) or all four empty (a
+name-only request sent before v2.14, which still works as before). The table name stays, so nothing else moves.
 
-## Files
+**Administrator (Admin → Profile Changes):** each changed field as *old → new*, worked out from the saved profile
+while the request waits (nothing copied). A higher base fee shows a warning when active services are priced below it.
+**Approve** saves every value where it lives; the audit triggers write one SYSTEM_LOGS line per changed field
+(`trg_Users_Audit`: names, phone; `trg_Providers_Audit`: business name, address, base fee), and the ADMIN_ACTIONS reason
+lists each field, old to new. **Reject** changes nothing.
 
-New
-- `Controllers/ProviderProfileController.cs`, `Services/ProviderProfileService.cs`, `ViewModels/ProviderProfileViewModels.cs`
-- `Views/ProviderProfile/Index.cshtml`, `wwwroot/js/provider-profile.js`
-- `tests/Servisyo.Tests/ProviderProfileTests.cs`, `docs/provider-profile-notes.md`
+**Bells (`usp_GetNotifications` v2.14):** the administrator sees *"... asks to change their profile details. Open
+Profile Changes to approve or reject it."*; the provider sees *"Your profile change request was approved. Your profile
+now shows the new details."* (or *not approved*). Name-only requests keep their old texts.
 
-Changed
-- `Views/Shared/_PortalLayout.cshtml` — provider **My Profile** link is live.
-- `Views/Dashboard/Provider.cshtml` — "Complete Profile" is now a link to this page (it was a disabled button). (Also contains the Booking Requests links from the previous stage.)
-- `wwwroot/css/portal.css` — `.sv-pf*` styles added at the end.
+## 4. Change Password on the provider's My Profile
+Current password, New password, Confirm new password, each with its own eye (`_PasswordToggle`, `password-toggle.js`).
+The server checks the current password against the saved hash (`IPasswordHasher`), the new one with `PasswordRules`
+(8+ characters, a letter and a number), that it differs from the current one and that the two new boxes match. Only
+the new hash is saved; `trg_Users_Audit` writes *"Service Provider ... updated User #N: password changed."* (never the
+password). The typed passwords are never sent back to the page.
 
-## One line to add (Program.cs)
-
-```csharp
-builder.Services.AddScoped<IProviderProfileService, ProviderProfileService>();
-```
-
-## Choices I made where the design/PDF is silent — please check these
-
-1. **Full Name is one box, the database has first / middle / last.** Same rule as the customer registration page: *first word = first name, everything after = last name* ("Juan Dela Cruz" → Juan | Dela Cruz). The name is only re-split **if you actually change it**; if you leave it alone first/middle/last are never rewritten, and a stored middle name is never touched. Weak spot: a first name with two words ("Maria Luisa Santos") becomes Maria | Luisa Santos. If that matters, I can switch the box to separate First / Last fields.
-2. **Phone is stored without spaces** (`+639175551234`), because `USERS.PHONE_NUMBER` holds only 15 characters and the design's "+63 917 555 1234" has 16. You can type it with spaces; it is cleaned on save. Valid = optional `+` and 7–14 digits (or 7–15 digits without `+`). A number saved earlier in another style is left alone until you edit it.
-3. **Email is stored lower-case** (like registration). Changing it changes the **sign-in name**. There is no email-verification step in the project yet, so the change takes effect immediately. After a save the sign-in cookie is re-issued so the name/email shown on the public pages are up to date (the "remember me" setting is kept).
-4. **I added an optional "Address" box** (not in the design). Registration collects it, `SERVICE_PROVIDERS.ADDRESS` exists, and the dashboard's Profile Strength needs *address + city* — without the box a provider with no address could never reach 100%.
-5. **The profile photo is not built.** The pencil on the avatar is shown but disabled ("coming in a later update"). Uploading needs a decision on where files are stored and how they are served, so I left it for its own stage. Until then Profile Strength tops out at **83%** (5 of 6) — the design's "85%" is sample data; the real number is calculated.
-6. **Services Offered** shows your active services (the design's pills — "Faucet Replacement", "Emergency Plumbing" — are just sample text).
-7. **Reviews** shows up to 3, with the reviewer's full name as in the design (the dashboard shows "Elena C."). Only visible reviews count.
-8. The page is a centred column about 640 px wide, like the design.
-
-## Not covered by automated tests
-
-- Re-issuing the sign-in cookie, and the "email taken in the last millisecond" database path — they need a real browser/SQL Server.
-- The Razor view and the JavaScript were checked by reading/syntax only.
-
-## Manual test checklist
-
-1. Sign in as an approved provider → **My Profile**. The boxes show the saved values; strength matches the dashboard.
-2. Change the business name and city, **Save Changes** → green message; the header card and the sidebar subtitle show the new business name.
-3. Change the name to one word ("Marco") → red message under Full Name, nothing saved. Change it to "Marco Antonio Reyes" → saved; sidebar and the public pages show the new name straight away.
-4. Type `abc` as the phone, then `+63 917 555 1234` → first refused, then saved (stored without spaces).
-5. Use another account's email → "already used by another account". Use a brand-new email → saved; sign out and sign in with the new email.
-6. Make the bio 256 characters (paste text) → the browser stops at 255; if it gets through the server refuses it.
-7. Double-click Save Changes → only one request is sent.
-8. Open the page as a customer or a signed-out user → refused / sent to sign in. Open `/provider/profile` as a pending provider → pending page.
+## Install (laptop)
+1. Extract the zip in the repo root. The database must already be on v2.13 (`tools\add-money-columns.ps1`).
+2. `powershell -ExecutionPolicy Bypass -File tools\add-provider-profile.ps1`. It first looks at SERVISYO (read-only):
+   a provider with the same service name twice in one category stops it, with the list (rename one in My Services, then
+   run it again). Then it builds and runs the tests, makes and checks the migration "ProviderProfileRequests", makes a
+   backup, asks for YES, updates, checks the columns / CHECK / index / procedures, and runs a live test inside
+   transactions that are always rolled back.
+3. Optional: run `docs\sql\DatabaseDesign-v2.sql` on a COPY of SERVISYO for the self-test (51 tests).
+4. Monster: `tools\make-monster-deploy.ps1`, then `docs\deploy-monster-notes.md`.

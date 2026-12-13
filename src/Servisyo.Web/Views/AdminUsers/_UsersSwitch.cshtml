@@ -1,0 +1,11 @@
+@model (string Active, int Customers, int Admins)
+@* Admin > Users: Customers | Admins (database v2.15), and "+ Register Admin" (administrators are created only here). *@
+<div class="sv-usersw">
+    <nav class="sv-tabs sv-tabs--inline" aria-label="Kind of account">
+        <a class="sv-tab @(Model.Active == "customers" ? "is-active" : "")" href="@Url.Action("Index", "AdminUsers")"
+           aria-current="@(Model.Active == "customers" ? "page" : null)">Customers <span class="sv-tab__n">(@Model.Customers)</span></a>
+        <a class="sv-tab @(Model.Active == "admins" ? "is-active" : "")" href="@Url.Action("Admins", "AdminUsers")"
+           aria-current="@(Model.Active == "admins" ? "page" : null)">Admins <span class="sv-tab__n">(@Model.Admins)</span></a>
+    </nav>
+    <a class="sv-btn sv-btn--primary sv-btn--sm" href="@Url.Action("RegisterAdmin", "AdminUsers")">+ Register Admin</a>
+</div>

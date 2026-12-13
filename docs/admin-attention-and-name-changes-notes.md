@@ -27,7 +27,7 @@ An approved provider's name is locked ("Profile updates require Admin assistance
 | Rule | Where it is enforced |
 |---|---|
 | Only an **Active, Approved** provider can ask (found from the sign-in cookie, never from the browser) | `NameChangeRequestService.RequestAsync` |
-| First, middle and last name: letters only, middle name at least 2 characters, at most 100 each (the same rules as provider registration); a reason is required (max 255) | page (`provider-profile.js`) + server |
+| First, middle and last name: letters only, middle name optional since v2.14 (at least 2 characters when given), at most 100 each (the same rules as provider registration); a reason is required (max 255). Since v2.14 the request also covers business name, phone, address and base fee: see `provider-profile-notes.md` | page (`provider-profile.js`) + server |
 | It must be a real change (*"That is already the name on your account..."*) | page + server |
 | **One waiting request per provider** (the button is greyed out and says why) | server (serializable transaction) + the database: filtered UNIQUE index `UX_PROVIDER_NAME_CHANGE_REQUESTS_ONE_PENDING` |
 | The provider can **cancel** their own request while it is Pending | `CancelAsync` (only their OWN request) |

@@ -75,8 +75,8 @@ public class AuthService : IAuthService
 
     public async Task<AuthResult> RegisterProviderAsync(RegisterProviderViewModel vm)
     {
+        // database v2.14: the middle name is optional (CheckCommon checks it when one is typed: letters only, 2+ characters)
         var problem = CheckCommon(vm)
-            ?? (string.IsNullOrWhiteSpace(vm.MiddleName) ? "Please enter your middle name." : null)
             ?? (InputRules.HasALetter(vm.BusinessName?.Trim()) ? null : InputRules.BusinessNameMessage)
             ?? (string.IsNullOrWhiteSpace(vm.Description) ? "Please describe your services." : null)
             ?? (string.IsNullOrWhiteSpace(vm.Address) ? "Please enter your business address." : null)
@@ -168,7 +168,7 @@ public class AuthService : IAuthService
     {
         if (!InputRules.IsName(vm.FirstName?.Trim()) || !InputRules.IsName(vm.LastName?.Trim()))
             return InputRules.NameMessage;
-        // the customer page asks for one Full Name (no middle name box); the provider form requires it (checked below)
+        // the customer page asks for one Full Name (no middle name box); on the provider form it is optional (database v2.14)
         if (!string.IsNullOrWhiteSpace(vm.MiddleName) && !InputRules.IsName(vm.MiddleName.Trim())) return InputRules.NameMessage;
         // a middle name that is given must be at least 2 characters (spaces at the ends do not count): "C" is refused
         if (!string.IsNullOrWhiteSpace(vm.MiddleName) && vm.MiddleName.Trim().Length < InputRules.MinMiddleNameLength)

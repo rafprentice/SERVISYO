@@ -190,6 +190,7 @@ public class ProviderServiceEditTests
             ("CategoryId", f => f.CategoryId = off.CategoryId),          // switched off by an administrator
             ("Price", f => f.Price = null),
             ("Price", f => f.Price = -1m),
+            ("Price", f => f.Price = 0m),                                // database v2.14: more than 0
             ("Price", f => f.Price = ProviderOfferingsService.MaxPrice + 1m),
             ("Price", f => f.Price = 10.005m)
         };
@@ -222,7 +223,48 @@ public class ProviderServiceEditTests
 
         var taken = await svc.UpdateAsync(me.UserId, s.ServiceId, FormFor(s, f => f.ServiceName = "plumbing works"));
         Assert.Equal(EditServiceOutcome.Invalid, taken.Outcome);
-        Assert.Equal("You already have a service with this name.", taken.FieldErrors["ServiceName"]);
+        Assert.Equal(ServiceRules.DuplicateMessage, taken.FieldErrors["ServiceName"]);
+    }
+
+    // ----------------------------------------------------------------- database v2.14
+
+    [Fact]
+    public async Task Edit_MayUseANameThatIsOnlyTakenInAnotherCategory_ButNotMoveIntoACategoryThatHasIt()
+    {
+        var (svc, db) = Create();
+        var repair = await AddCategoryAsync(db, "Repair");
+        var cleaning = await AddCategoryAsync(db, "Cleaning");
+        var me = await AddProviderAsync(db);
+        var s = await AddServiceAsync(db, me, repair, "Aircon Service");
+        await AddServiceAsync(db, me, cleaning, "Deep Cleaning");
+
+        var sameNameOtherCategory = await svc.UpdateAsync(me.UserId, s.ServiceId, FormFor(s, f => f.ServiceName = "Deep Cleaning"));
+        Assert.Equal(EditServiceOutcome.Saved, sameNameOtherCategory.Outcome);           // "Deep Cleaning" under Repair: fine
+
+        var moved = await svc.UpdateAsync(me.UserId, s.ServiceId, FormFor(s, f => { f.ServiceName = "Deep Cleaning"; f.CategoryId = cleaning.CategoryId; }));
+        Assert.Equal(EditServiceOutcome.Invalid, moved.Outcome);
+        Assert.Equal(ServiceRules.DuplicateMessage, moved.FieldErrors["ServiceName"]);
+    }
+
+    [Fact]
+    public async Task Edit_AnOldPriceBelowTheBaseFee_MayStay_ButANewPriceMustReachIt()
+    {
+        var (svc, db) = Create();
+        var repair = await AddCategoryAsync(db, "Repair");
+        var me = await AddProviderAsync(db);
+        var s = await AddServiceAsync(db, me, repair, price: 300m);                   // saved before v2.14
+        me.BaseFee = 500m;
+        await db.SaveChangesAsync();
+
+        var rename = await svc.UpdateAsync(me.UserId, s.ServiceId, FormFor(s, f => f.ServiceName = "Electronics Repair"));
+        Assert.Equal(EditServiceOutcome.Saved, rename.Outcome);                          // the price did not change: allowed
+
+        var lower = await svc.UpdateAsync(me.UserId, s.ServiceId, FormFor(s, f => f.Price = 400m));
+        Assert.Equal(EditServiceOutcome.Invalid, lower.Outcome);
+        Assert.Equal("The price must be at least your base fee (₱500.00).", lower.FieldErrors["Price"]);
+
+        Assert.Equal(EditServiceOutcome.Saved, (await svc.UpdateAsync(me.UserId, s.ServiceId, FormFor(s, f => f.Price = 500m))).Outcome);
+        Assert.Equal(500m, (await ReloadAsync(db, s.ServiceId)).Price);
     }
 
     [Fact]
@@ -302,7 +344,7 @@ public class ProviderServiceEditTests
         Assert.True(page.ShowEditDialog);
         Assert.Equal(s.ServiceId, page.EditServiceId);
         Assert.Equal(-5m, page.EditForm.Price);
-        Assert.Equal("The price cannot be negative.", page.EditErrorFor("Price"));
+        Assert.Equal(ServiceRules.PriceNotPositive, page.EditErrorFor("Price"));
         Assert.False(page.ShowAddDialog);
 
         await BookAsync(db, me, s, BookingStatuses.Pending);                   // locked meanwhile: just the list

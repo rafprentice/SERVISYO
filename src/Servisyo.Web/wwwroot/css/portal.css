@@ -370,6 +370,7 @@ a.sv-act { display: inline-block; text-decoration: none; }
 
 .sv-fld label { display: block; margin-bottom: 6px; font-size: .75rem; color: var(--color-text-muted); }
 .sv-fld__opt { color: var(--color-text-muted); font-weight: 400; }
+.sv-fld__hint { margin: 4px 0 0; font-size: .6875rem; color: var(--color-text-muted); }   /* database v2.14: e.g. the lowest price */
 .sv-fld input { width: 100%; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 8px; background: #fff; font: .875rem var(--font-body); color: var(--color-text); }
 .sv-fld input::placeholder { color: #9AA5BD; }
 .sv-fld input:focus { outline: 2px solid var(--color-primary); outline-offset: 1px; }
@@ -1307,7 +1308,11 @@ a.sv-act { display: inline-block; text-decoration: none; }
 /* My Profile: the locked name boxes keep the form's grid; the card under Business Information */
 .sv-pf__names { display: contents; }
 .sv-lockhint__link { display: block; margin-top: 2px; color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
-.sv-ncard__now { margin: 0 0 6px; font-size: 1rem; font-weight: 600; }
+/* database v2.14: the locked details as a small list (label, value) */
+.sv-ncard__now { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 0 10px; font-size: .8125rem; }
+.sv-ncard__now > div { display: contents; }
+.sv-ncard__now dt { color: var(--color-text-muted); font-size: .75rem; }
+.sv-ncard__now dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .sv-ncard__hint { margin: 0 0 14px; font-size: .75rem; line-height: 1.5; color: var(--color-text-muted); }
 .sv-ncard__req { margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 8px; background: #F8FAFC; font-size: .8125rem; }
 .sv-ncard__req.is-pending { border-color: #FDE68A; background: #FFFBEB; }
@@ -1317,11 +1322,24 @@ a.sv-act { display: inline-block; text-decoration: none; }
 .sv-ncard__wait { margin: 8px 0 0; font-size: .6875rem; color: var(--color-text-muted); }
 #pf-nc-open { gap: 6px; }
 #pf-nc-open[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
-.sv-ncdlg { width: min(480px, calc(100% - 32px)); }
+.sv-ncdlg { width: min(560px, calc(100% - 32px)); max-height: calc(100vh - 32px); overflow: auto; }
 .sv-ncdlg::backdrop { background: rgba(0, 0, 0, .45); }
 .sv-ncdlg textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 6px; font: .8125rem var(--font-body); resize: vertical; }
 
-/* Admin > Name Changes */
+/* database v2.14: profile change requests - old -> new per field, the request form in a grid */
+.sv-ncard__changes, .sv-nc__changes { display: grid; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; font-size: .8125rem; }
+.sv-ncard__field, .sv-nc__field { display: inline-block; min-width: 7.5rem; color: var(--color-text-muted); font-size: .75rem; }
+.sv-ncard__old, .sv-nc__old { color: var(--color-text-muted); text-decoration: line-through; overflow-wrap: anywhere; }
+.sv-nc__changes { margin: 0; font-size: .75rem; }
+.sv-nc__changes strong { overflow-wrap: anywhere; }
+.sv-nc__warn { display: block; margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: #FEF3C7; color: #92400E; font-size: .6875rem; line-height: 1.4; }
+.sv-ncdlg__grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.sv-ncdlg__grid--2 { grid-template-columns: repeat(2, 1fr); }
+.sv-ncdlg select { width: 100%; }
+@media (max-width: 560px) { .sv-ncdlg__grid, .sv-ncdlg__grid--2 { grid-template-columns: 1fr; } }
+.sv-pf__pwform { margin-top: 12px; }
+
+/* Admin > Profile Changes (was Name Changes) */
 .sv-nc td { vertical-align: top; }
 @media (max-width: 900px) { .sv-table-wrap .sv-table.sv-nc { min-width: 820px; } }   /* scrolls sideways in its box instead of squeezing */
 .sv-nc tr.is-pending { background: #FFFDF5; }
@@ -1444,3 +1462,40 @@ a.sv-act { display: inline-block; text-decoration: none; }
 .sv-cp__locksub a { color: #92400E; font-weight: 600; }
 .sv-cp__lockwrap { display: inline-flex; cursor: not-allowed; }
 .sv-cp .sv-btn.is-disabled, .sv-cp .sv-btn.is-disabled:hover { opacity: .5; cursor: not-allowed; pointer-events: none; }
+
+/* ---------- Database v2.15: administrator accounts ---------- */
+/* Admin > Users: Customers | Admins, "+ Register Admin"; the dashboard's two header buttons */
+.sv-usersw { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; margin: 14px 0 12px; }
+.sv-dash__acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sv-table tr.is-self { background: #F8FAFF; }
+.sv-act[disabled] { opacity: .45; cursor: not-allowed; }
+
+/* Register New Administrator: the same boxes as the customer / provider sign-up pages (auth.css), live validation */
+.sv-areg { max-width: 560px; margin-top: 18px; padding: 22px 24px; }
+.sv-areg__title { margin: 0 0 14px; font: 600 1rem var(--font-heading, var(--font-body)); }
+.sv-areg__form { display: grid; gap: 14px; }
+.sv-areg .sv-label { display: block; margin-bottom: 6px; font-size: .8125rem; font-weight: 600; color: var(--color-text); }
+.sv-areg .sv-req { color: #D92D20; }
+.sv-areg .sv-input { position: relative; }
+.sv-areg .sv-input input {
+    width: 100%; height: 44px; padding: 0 44px 0 40px; font: 400 .875rem var(--font-body); color: var(--color-text);
+    background: #fff; border: 1px solid var(--color-border); border-radius: 6px; transition: border-color .15s, box-shadow .15s;
+}
+.sv-areg .sv-input input::placeholder { color: #9AA5BD; }
+.sv-areg .sv-input input:focus { outline: none; border-color: var(--color-primary); box-shadow: 0 0 0 3px rgba(81,75,255,.18); }
+.sv-areg .sv-input input.input-validation-error { border-color: #D92D20; }
+.sv-areg .sv-input input.input-validation-error:focus { box-shadow: 0 0 0 3px rgba(217,45,32,.15); }
+.sv-areg .sv-input__icon { position: absolute; left: 13px; top: 0; height: 44px; display: flex; align-items: center; color: #8A95AD; pointer-events: none; }
+.sv-areg .sv-eye {
+    position: absolute; right: 4px; top: 4px; width: 36px; height: 36px; display: grid; place-items: center;
+    border: 0; background: transparent; color: #8A95AD; border-radius: 6px; cursor: pointer;
+}
+.sv-areg .sv-eye:hover { color: var(--color-primary); }
+.sv-areg .sv-error { display: block; margin-top: 5px; font-size: .75rem; color: #D92D20; }
+.sv-areg .sv-error:empty { display: none; }
+.sv-areg .sv-note { display: block; margin-top: 4px; font-size: .75rem; color: #6B7690; }
+.sv-areg .sv-alert { padding: 10px 14px; border: 1px solid #F5B5AF; background: #FEF3F2; color: #B42318; border-radius: 6px; font-size: .8125rem; }
+.sv-areg .sv-alert.validation-summary-valid { display: none; }
+.sv-areg .sv-alert ul { margin: 0; padding: 0; list-style: none; }
+.sv-areg__buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.sv-areg__form[data-busy] button[type="submit"] { opacity: .6; pointer-events: none; }

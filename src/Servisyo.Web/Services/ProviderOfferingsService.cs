@@ -1,4 +1,5 @@
 using System.Data;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Servisyo.Web.Data;
 using Servisyo.Web.Helpers;
@@ -31,7 +32,7 @@ public class ProviderOfferingsService : IProviderOfferingsService
 {
     public const int MaxNameLength = 100;
     public const int MaxDescriptionLength = 255;
-    public const decimal MaxPrice = 99_999_999.99m;          // as before v2.13 (PRICE was DECIMAL(10,2); now MONEY)
+    public const decimal MaxPrice = ServiceRules.MaxPrice;   // v2.16: 100,000 PHP, the same as the highest base fee (was 99,999,999.99)
 
     private readonly ServisyoDbContext _db;
     private readonly ILogger<ProviderOfferingsService> _logger;
@@ -42,7 +43,7 @@ public class ProviderOfferingsService : IProviderOfferingsService
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<ProviderOfferingsService>.Instance;
     }
 
-    private sealed record Who(int ProviderId, string FullName, string BusinessName);
+    private sealed record Who(int ProviderId, string FullName, string BusinessName, decimal? BaseFee);
 
     /// The provider is found from the SIGNED-IN user id only (never from the browser).
     /// Only an Active account with an Approved application may manage services (usp_AddService in the PDF).
@@ -52,14 +53,14 @@ public class ProviderOfferingsService : IProviderOfferingsService
             .Where(x => x.UserId == userId
                      && x.User.Role == Roles.ServiceProvider
                      && x.User.AccountStatus == AccountStatuses.Active)
-            .Select(x => new { x.ProviderId, x.ApprovalStatus, x.User.FirstName, x.User.LastName, x.BusinessName })
+            .Select(x => new { x.ProviderId, x.ApprovalStatus, x.User.FirstName, x.User.LastName, x.BusinessName, x.BaseFee })
             .FirstOrDefaultAsync(ct);
 
         if (p is null) return (ProviderDashboardAccess.NotAllowed, null);
         if (p.ApprovalStatus == ApprovalStatuses.Pending) return (ProviderDashboardAccess.Pending, null);
         if (p.ApprovalStatus != ApprovalStatuses.Approved) return (ProviderDashboardAccess.Rejected, null);
 
-        return (ProviderDashboardAccess.Allowed, new Who(p.ProviderId, $"{p.FirstName} {p.LastName}".Trim(), p.BusinessName));
+        return (ProviderDashboardAccess.Allowed, new Who(p.ProviderId, $"{p.FirstName} {p.LastName}".Trim(), p.BusinessName, p.BaseFee));
     }
 
     // ------------------------------------------------------------------ read
@@ -126,6 +127,7 @@ public class ProviderOfferingsService : IProviderOfferingsService
             }).ToList(),
             Categories = categories,
             DurationOptions = durations.Select(m => (m, ServiceFormat.Duration(m))).ToList(),
+            BaseFee = who.BaseFee,
             ShowAddDialog = posted is not null,
             Form = posted ?? new AddServiceForm(),
             FieldErrors = rejected?.FieldErrors ?? new Dictionary<string, string>(),
@@ -141,8 +143,8 @@ public class ProviderOfferingsService : IProviderOfferingsService
         if (who is null) return new(access, false, new Dictionary<string, string>(), string.Empty);
 
         var errors = new Dictionary<string, string>();
-        var (name, description, categoryId, price) =
-            await CheckDetailsAsync(who.ProviderId, form.ServiceName, form.Description, form.CategoryId, form.Price, null, null, errors, ct);
+        var (name, description, categoryId, price) = await CheckDetailsAsync(
+            who.ProviderId, who.BaseFee, form.ServiceName, form.Description, form.CategoryId, form.Price, null, null, null, errors, ct);
 
         // ---- duration ----
         var minutes = form.DurationMinutes ?? 0;
@@ -175,6 +177,14 @@ public class ProviderOfferingsService : IProviderOfferingsService
         }
         catch (DbUpdateException ex)
         {
+            _db.ChangeTracker.Clear();
+            if (IsDuplicateName(ex))
+            {
+                // the same name was saved in this category a moment ago (another tab): the UNIQUE index refused it
+                _logger.LogInformation("Provider {ProviderId}: service '{Name}' already exists in category {CategoryId}.", who.ProviderId, name, categoryId);
+                return new(ProviderDashboardAccess.Allowed, false, new Dictionary<string, string> { ["ServiceName"] = ServiceRules.DuplicateMessage },
+                    "The service was not added. Please fix the highlighted fields.");
+            }
             _logger.LogWarning(ex, "Could not add service '{Name}' for provider {ProviderId}.", name, who.ProviderId);
             return new(ProviderDashboardAccess.Allowed, false, new Dictionary<string, string>(),
                 "The service could not be saved. Please try again.");
@@ -238,8 +248,9 @@ public class ProviderOfferingsService : IProviderOfferingsService
         }
 
         var errors = new Dictionary<string, string>();
+        // keepPrice: a price saved before v2.14 that is below the base fee may stay as it is (only a NEW price is checked)
         var (name, description, categoryId, price) = await CheckDetailsAsync(
-            who.ProviderId, form.ServiceName, form.Description, form.CategoryId, form.Price, serviceId, service.CategoryId, errors, ct);
+            who.ProviderId, who.BaseFee, form.ServiceName, form.Description, form.CategoryId, form.Price, serviceId, service.CategoryId, service.Price, errors, ct);
         if (errors.Count > 0)
             return new(ProviderDashboardAccess.Allowed, EditServiceOutcome.Invalid, errors, "The service was not saved. Please fix the highlighted fields.");
 
@@ -265,6 +276,9 @@ public class ProviderOfferingsService : IProviderOfferingsService
         catch (DbUpdateException ex)
         {
             _db.ChangeTracker.Clear();
+            if (IsDuplicateName(ex))
+                return new(ProviderDashboardAccess.Allowed, EditServiceOutcome.Invalid,
+                    new Dictionary<string, string> { ["ServiceName"] = ServiceRules.DuplicateMessage }, "The service was not saved. Please fix the highlighted fields.");
             _logger.LogWarning(ex, "Could not edit service {ServiceId} of provider {ProviderId}.", serviceId, who.ProviderId);
             return new(ProviderDashboardAccess.Allowed, EditServiceOutcome.Failed, NoErrors, "The service could not be saved. Please try again.");
         }
@@ -295,15 +309,17 @@ public class ProviderOfferingsService : IProviderOfferingsService
     private static readonly IReadOnlyDictionary<string, string> NoErrors = new Dictionary<string, string>();
 
     /// Checks the name, description, category and price. Problems are added to `errors` (one per box).
+    /// baseFee: the provider's base fee, the lowest price (database v2.14).
     /// exceptServiceId: the service being edited (its own name is not a duplicate).
     /// keepCategoryId: the category the service already has; it stays allowed even if an administrator has
     /// deactivated it since (only a NEW choice must be an active category).
+    /// keepPrice: the price the service already has; it may stay as it is even if it is below the base fee.
     private async Task<(string Name, string? Description, int CategoryId, decimal Price)> CheckDetailsAsync(
-        int providerId, string? nameIn, string? descriptionIn, int? categoryIn, decimal? priceIn,
-        int? exceptServiceId, int? keepCategoryId, Dictionary<string, string> errors, CancellationToken ct)
+        int providerId, decimal? baseFee, string? nameIn, string? descriptionIn, int? categoryIn, decimal? priceIn,
+        int? exceptServiceId, int? keepCategoryId, decimal? keepPrice, Dictionary<string, string> errors, CancellationToken ct)
     {
-        // ---- name ----
-        var name = nameIn?.Trim() ?? string.Empty;
+        // ---- name (database v2.14: inner spaces count once, "Aircon   Cleaning" is saved as "Aircon Cleaning") ----
+        var name = ServiceRules.NormalizeName(nameIn);
         if (name.Length == 0)
             errors["ServiceName"] = "Enter a service name.";
         else if (name.Length > MaxNameLength)
@@ -328,28 +344,38 @@ public class ProviderOfferingsService : IProviderOfferingsService
             if (!usable) errors["CategoryId"] = "That category is not available. Choose another one.";
         }
 
-        // ---- price: 0 or more, at most 2 decimals (CK_SERVICES_PRICE, database v2.13), at most MaxPrice ----
+        // ---- price: more than 0 (database v2.14), at most 2 decimals (CK_SERVICES_PRICE, v2.13), at most MaxPrice, and
+        //      at least the provider's base fee (v2.14) unless it is the price the service already has ----
         decimal price = 0;
         if (priceIn is null)
-            errors["Price"] = "Enter a price, for example 800.";
-        else if (priceIn < 0)
-            errors["Price"] = "The price cannot be negative.";
+            errors["Price"] = ServiceRules.PriceMissing;
+        else if (priceIn <= 0)
+            errors["Price"] = ServiceRules.PriceNotPositive;
         else if (priceIn > MaxPrice)
-            errors["Price"] = "That price is too large.";
+            errors["Price"] = ServiceRules.PriceTooHigh;
         else if (decimal.Round(priceIn.Value, 2) != priceIn.Value)
             errors["Price"] = "Use at most 2 decimal places.";
+        else if (ServiceRules.MinPrice(baseFee) is decimal min && priceIn < min && priceIn != keepPrice)
+            errors["Price"] = ServiceRules.BelowBaseFee(min);
         else
             price = priceIn.Value;
 
-        // ---- the same provider cannot have two services with the same name ----
-        if (!errors.ContainsKey("ServiceName"))
+        // ---- one name per provider per category (database v2.14; UNIQUE index UX_SERVICES_PROVIDER_CATEGORY_NAME) ----
+        // The provider's few names in that category are compared here, so capital letters and extra spaces count as the same.
+        if (!errors.ContainsKey("ServiceName") && !errors.ContainsKey("CategoryId") && categoryId > 0)
         {
-            var lower = name.ToLowerInvariant();
-            var duplicate = await _db.Services.AsNoTracking()
-                .AnyAsync(s => s.ProviderId == providerId && s.ServiceName.ToLower() == lower && s.ServiceId != exceptServiceId, ct);
-            if (duplicate) errors["ServiceName"] = "You already have a service with this name.";
+            var namesInCategory = await _db.Services.AsNoTracking()
+                .Where(s => s.ProviderId == providerId && s.CategoryId == categoryId && s.ServiceId != exceptServiceId)
+                .Select(s => s.ServiceName)
+                .ToListAsync(ct);
+            if (namesInCategory.Any(other => ServiceRules.SameName(other, name))) errors["ServiceName"] = ServiceRules.DuplicateMessage;
         }
 
         return (name, description, categoryId, price);
     }
+
+    /// The UNIQUE index refused a second service with the same name in the same category (two tabs at the same moment).
+    private static bool IsDuplicateName(DbUpdateException ex) =>
+        ex.InnerException is SqlException { Number: 2601 or 2627 } sql
+        && sql.Message.Contains(ServisyoDbContext.ServiceNameIndex, StringComparison.OrdinalIgnoreCase);
 }

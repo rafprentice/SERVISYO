@@ -52,6 +52,10 @@ namespace Servisyo.Web.Migrations
                         .HasColumnType("nvarchar(255)")
                         .HasColumnName("REASON");
 
+                    b.Property<int?>("TargetAdminId")
+                        .HasColumnType("int")
+                        .HasColumnName("TARGET_ADMIN_ID");
+
                     b.Property<int?>("TargetCategoryId")
                         .HasColumnType("int")
                         .HasColumnName("TARGET_CATEGORY_ID");
@@ -78,6 +82,8 @@ namespace Servisyo.Web.Migrations
 
                     b.HasIndex("AdminUserId");
 
+                    b.HasIndex("TargetAdminId");
+
                     b.HasIndex("TargetCategoryId");
 
                     b.HasIndex("TargetCustomerId");
@@ -88,9 +94,9 @@ namespace Servisyo.Web.Migrations
 
                     b.ToTable("ADMIN_ACTIONS", null, t =>
                         {
-                            t.HasCheckConstraint("CK_ADMIN_ACTIONS_TARGET", "([TARGET_TYPE] = 'CUSTOMER' AND [TARGET_CUSTOMER_ID] IS NOT NULL AND [TARGET_PROVIDER_ID] IS NULL AND [TARGET_REVIEW_ID] IS NULL AND [TARGET_CATEGORY_ID] IS NULL) OR ([TARGET_TYPE] = 'SERVICE_PROVIDER' AND [TARGET_CUSTOMER_ID] IS NULL AND [TARGET_PROVIDER_ID] IS NOT NULL AND [TARGET_REVIEW_ID] IS NULL AND [TARGET_CATEGORY_ID] IS NULL) OR ([TARGET_TYPE] = 'REVIEW' AND [TARGET_CUSTOMER_ID] IS NULL AND [TARGET_PROVIDER_ID] IS NULL AND [TARGET_REVIEW_ID] IS NOT NULL AND [TARGET_CATEGORY_ID] IS NULL) OR ([TARGET_TYPE] = 'CATEGORY' AND [TARGET_CUSTOMER_ID] IS NULL AND [TARGET_PROVIDER_ID] IS NULL AND [TARGET_REVIEW_ID] IS NULL AND [TARGET_CATEGORY_ID] IS NOT NULL)");
+                            t.HasCheckConstraint("CK_ADMIN_ACTIONS_TARGET", "([TARGET_TYPE] = 'CUSTOMER' AND [TARGET_CUSTOMER_ID] IS NOT NULL AND [TARGET_PROVIDER_ID] IS NULL AND [TARGET_REVIEW_ID] IS NULL AND [TARGET_CATEGORY_ID] IS NULL AND [TARGET_ADMIN_ID] IS NULL) OR ([TARGET_TYPE] = 'SERVICE_PROVIDER' AND [TARGET_CUSTOMER_ID] IS NULL AND [TARGET_PROVIDER_ID] IS NOT NULL AND [TARGET_REVIEW_ID] IS NULL AND [TARGET_CATEGORY_ID] IS NULL AND [TARGET_ADMIN_ID] IS NULL) OR ([TARGET_TYPE] = 'REVIEW' AND [TARGET_CUSTOMER_ID] IS NULL AND [TARGET_PROVIDER_ID] IS NULL AND [TARGET_REVIEW_ID] IS NOT NULL AND [TARGET_CATEGORY_ID] IS NULL AND [TARGET_ADMIN_ID] IS NULL) OR ([TARGET_TYPE] = 'CATEGORY' AND [TARGET_CUSTOMER_ID] IS NULL AND [TARGET_PROVIDER_ID] IS NULL AND [TARGET_REVIEW_ID] IS NULL AND [TARGET_CATEGORY_ID] IS NOT NULL AND [TARGET_ADMIN_ID] IS NULL) OR ([TARGET_TYPE] = 'ADMIN' AND [TARGET_CUSTOMER_ID] IS NULL AND [TARGET_PROVIDER_ID] IS NULL AND [TARGET_REVIEW_ID] IS NULL AND [TARGET_CATEGORY_ID] IS NULL AND [TARGET_ADMIN_ID] IS NOT NULL)");
 
-                            t.HasCheckConstraint("CK_ADMIN_ACTIONS_TARGET_TYPE", "[TARGET_TYPE] IN ('CUSTOMER','SERVICE_PROVIDER','REVIEW','CATEGORY')");
+                            t.HasCheckConstraint("CK_ADMIN_ACTIONS_TARGET_TYPE", "[TARGET_TYPE] IN ('CUSTOMER','SERVICE_PROVIDER','REVIEW','CATEGORY','ADMIN')");
                         });
                 });
 
@@ -747,6 +753,20 @@ namespace Servisyo.Web.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("RequestId"));
 
+                    b.Property<string>("Address")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("ADDRESS");
+
+                    b.Property<decimal?>("BaseFee")
+                        .HasColumnType("money")
+                        .HasColumnName("BASE_FEE");
+
+                    b.Property<string>("BusinessName")
+                        .HasMaxLength(155)
+                        .HasColumnType("nvarchar(155)")
+                        .HasColumnName("BUSINESS_NAME");
+
                     b.Property<int?>("DecidedByActionId")
                         .HasColumnType("int")
                         .HasColumnName("DECIDED_BY_ACTION_ID");
@@ -767,6 +787,11 @@ namespace Servisyo.Web.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)")
                         .HasColumnName("MIDDLE_NAME");
+
+                    b.Property<string>("PhoneNumber")
+                        .HasMaxLength(11)
+                        .HasColumnType("nvarchar(11)")
+                        .HasColumnName("PHONE_NUMBER");
 
                     b.Property<int>("ProviderId")
                         .HasColumnType("int")
@@ -810,6 +835,8 @@ namespace Servisyo.Web.Migrations
                             t.HasTrigger("trg_NameChangeRequests_Audit");
 
                             t.HasCheckConstraint("CK_PROVIDER_NAME_CHANGE_REQUESTS_DECISION", "([STATUS] = 'Pending' AND [DECIDED_BY_ACTION_ID] IS NULL) OR ([STATUS] <> 'Pending' AND [DECIDED_BY_ACTION_ID] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_PROVIDER_NAME_CHANGE_REQUESTS_PROFILE", "([BUSINESS_NAME] IS NULL AND [PHONE_NUMBER] IS NULL AND [ADDRESS] IS NULL AND [BASE_FEE] IS NULL) OR ([BUSINESS_NAME] IS NOT NULL AND [PHONE_NUMBER] IS NOT NULL AND [ADDRESS] IS NOT NULL AND [BASE_FEE] IS NOT NULL AND [BASE_FEE] >= 1 AND [BASE_FEE] <= 100000 AND [BASE_FEE] = ROUND([BASE_FEE], 2))");
 
                             t.HasCheckConstraint("CK_PROVIDER_NAME_CHANGE_REQUESTS_STATUS", "[STATUS] IN ('Pending','Approved','Rejected')");
                         });
@@ -966,7 +993,9 @@ namespace Servisyo.Web.Migrations
 
                     b.HasIndex("CategoryId");
 
-                    b.HasIndex("ProviderId");
+                    b.HasIndex("ProviderId", "CategoryId", "ServiceName")
+                        .IsUnique()
+                        .HasDatabaseName("UX_SERVICES_PROVIDER_CATEGORY_NAME");
 
                     b.ToTable("SERVICES", null, t =>
                         {
@@ -1181,6 +1210,11 @@ namespace Servisyo.Web.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Servisyo.Web.Models.User", "TargetAdmin")
+                        .WithMany()
+                        .HasForeignKey("TargetAdminId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Servisyo.Web.Models.ServiceCategory", "TargetCategory")
                         .WithMany()
                         .HasForeignKey("TargetCategoryId")
@@ -1202,6 +1236,8 @@ namespace Servisyo.Web.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Admin");
+
+                    b.Navigation("TargetAdmin");
 
                     b.Navigation("TargetCategory");
 

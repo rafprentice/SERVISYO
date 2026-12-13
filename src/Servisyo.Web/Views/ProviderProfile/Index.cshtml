@@ -41,7 +41,7 @@
         <div class="sv-pf__who">
             @* updated live when an administrator approves a name change (provider-profile.js) *@
             <div class="sv-pf__name" id="pf-head-name" data-sv-namechange-live="true">@Model.FullName</div>
-            <div class="sv-pf__biz">@Model.HeaderLine</div>
+            <div class="sv-pf__biz" id="pf-head-biz" data-sv-namechange-live="true">@Model.HeaderLine</div>
             <div class="sv-pf__strength">
                 <div class="sv-pf__strengthrow">
                     <span id="pf-strength-label">Profile Strength</span>
@@ -71,14 +71,14 @@
                     <span>@ProviderLockRules.ApprovedNotice
                         @if (Model.NameChange is not null)
                         {
-                            <a href="#pf-namechange" class="sv-lockhint__link">Need a different name? Request a name change.</a>
+                            <a href="#pf-namechange" class="sv-lockhint__link">Need to change these details? Request a profile change.</a>
                         }
                     </span>
                 </p>
             }
 
             @* Locked boxes are disabled + read-only: the browser never sends them, and the server refuses any change (403).
-               The three names are redrawn live when an administrator approves a name change (database v2.8). *@
+               They are redrawn live when an administrator approves a profile change (database v2.8, v2.14). *@
             <div class="sv-pf__names" id="pf-names" data-sv-namechange-live="true">
             <div class="sv-fld">
                 <label for="pf-first">First Name</label>
@@ -99,13 +99,13 @@
             </div>
             </div>
 
-            <div class="sv-fld">
+            <div class="sv-fld" id="pf-fld-business" data-sv-namechange-live="true">
                 <label for="pf-business">Business Name</label>
                 <input id="pf-business" name="BusinessName" type="text" value="@form.BusinessName" maxlength="155" autocomplete="organization"
                        class="@lockClass" disabled="@locked" readonly="@locked" title="@lockTitle" aria-describedby="@lockId" />
             </div>
 
-            <div class="sv-fld">
+            <div class="sv-fld" id="pf-fld-phone" data-sv-namechange-live="true">
                 <label for="pf-phone">Phone Number</label>
                 <input id="pf-phone" name="PhoneNumber" type="tel" value="@form.PhoneNumber" maxlength="13" autocomplete="tel"
                        class="@lockClass" disabled="@locked" readonly="@locked" title="@lockTitle" aria-describedby="@lockId" />
@@ -118,14 +118,14 @@
                 @if (emailError is not null) { <p class="sv-fld__err" role="alert">@emailError</p> }
             </div>
 
-            <div class="sv-fld">
+            <div class="sv-fld" id="pf-fld-basefee" data-sv-namechange-live="true">
                 <label for="pf-basefee">Base Fee in PHP</label>
                 @* shown as text ("₱500.00"); it is never posted (no name) because a base fee cannot be changed here *@
                 <input id="pf-basefee" type="text" value="@feeText"
                        class="@lockClass" disabled="@locked" readonly="@locked" title="@lockTitle" aria-describedby="@lockId" />
             </div>
 
-            <div class="sv-fld">
+            <div class="sv-fld" id="pf-fld-address" data-sv-namechange-live="true">
                 <label for="pf-address">Address</label>
                 <input id="pf-address" name="Address" type="text" value="@form.Address" maxlength="255" autocomplete="street-address"
                        class="@lockClass" disabled="@locked" readonly="@locked" title="@lockTitle" aria-describedby="@lockId" />
@@ -148,29 +148,46 @@
         var firstErr = nc.ErrorFor("FirstName");
         var middleErr = nc.ErrorFor("MiddleName");
         var lastErr = nc.ErrorFor("LastName");
+        var bizErr = nc.ErrorFor("BusinessName");
+        var phoneErr = nc.ErrorFor("PhoneNumber");
+        var addressErr = nc.ErrorFor("Address");
+        var feeErr = nc.ErrorFor("BaseFee");
         var reasonErr = nc.ErrorFor("Reason");
 
-        @* Name on your account (database v2.8): approved providers ask an administrator to change it.
-           Redrawn live when the request is answered (provider-profile.js, SignalR "nameChangeChanged"). *@
+        @* Locked Profile Details (database v2.8 name change, v2.14 profile change): approved providers ask an administrator
+           to change their name, business name, phone number, address or base fee. Redrawn live when the request is
+           answered (provider-profile.js, SignalR "nameChangeChanged"). *@
         <section class="sv-panel sv-pf__card sv-ncard" id="pf-namechange" aria-labelledby="pf-nc-title"
                  data-sv-namechange-live="true" data-refresh-url="@Url.Action("Index", "ProviderProfile")">
-            <h2 id="pf-nc-title" class="sv-pf__title">Name on Your Account</h2>
-            <p class="sv-ncard__now">@nc.CurrentName</p>
-            <p class="sv-ncard__hint">Your name is locked because your account is approved. To change it (for example after
-                marriage, or to fix a spelling mistake), send a request. An administrator reviews it, and your name stays the
-                same until it is approved.</p>
+            <h2 id="pf-nc-title" class="sv-pf__title">Locked Profile Details</h2>
+            <dl class="sv-ncard__now">
+                <div><dt>Name</dt><dd>@nc.CurrentName</dd></div>
+                <div><dt>Business name</dt><dd>@nc.CurrentBusinessName</dd></div>
+                <div><dt>Phone number</dt><dd>@(string.IsNullOrWhiteSpace(nc.CurrentPhone) ? "(none)" : nc.CurrentPhone)</dd></div>
+                <div><dt>Address</dt><dd>@(string.IsNullOrWhiteSpace(nc.CurrentAddress) ? "(none)" : nc.CurrentAddress)</dd></div>
+                <div><dt>Base fee</dt><dd>@nc.CurrentBaseFeeText</dd></div>
+            </dl>
+            <p class="sv-ncard__hint">These details are locked because your account is approved. To change them (for example after
+                marriage, a new phone number or a new business address), send a request. An administrator reviews it, and your
+                profile stays the same until it is approved.</p>
 
             @if (nc.Pending is { } waiting)
             {
                 <div class="sv-ncard__req is-pending">
                     <div class="sv-ncard__line">
-                        <span>Requested: <strong>@waiting.NewName</strong></span>
+                        <span>Requested changes</span>
                         <span class="sv-tag sv-tag--@waiting.Tone">@waiting.Label</span>
                     </div>
+                    <ul class="sv-ncard__changes">
+                        @foreach (var c in waiting.Changes)
+                        {
+                            <li><span class="sv-ncard__field">@c.Label</span> <span class="sv-ncard__old">@c.Old</span> <span aria-hidden="true">&rarr;</span><span class="sv-sr-only">changes to</span> <strong>@c.New</strong></li>
+                        }
+                    </ul>
                     <p class="sv-ncard__meta">@waiting.WhenText · Reason: @waiting.Reason</p>
                     <form method="post" asp-controller="ProviderProfile" asp-action="CancelNameChange" asp-route-requestId="@waiting.RequestId" data-sv-once>
                         <button type="submit" class="sv-btn sv-btn--outline sv-btn--xs"
-                                data-confirm="Cancel your request to change your name to @(waiting.NewName)?">Cancel Request</button>
+                                data-confirm="Cancel your profile change request?">Cancel Request</button>
                     </form>
                 </div>
             }
@@ -178,7 +195,7 @@
             {
                 <div class="sv-ncard__req">
                     <div class="sv-ncard__line">
-                        <span>Last request: <strong>@answer.NewName</strong></span>
+                        <span>Last request: <strong>@(answer.IsProfileRequest ? "profile change" : answer.NewName)</strong></span>
                         <span class="sv-tag sv-tag--@answer.Tone">@answer.Label</span>
                     </div>
                     <p class="sv-ncard__meta">@answer.WhenText</p>
@@ -187,7 +204,7 @@
 
             <button type="button" id="pf-nc-open" class="sv-btn sv-btn--primary sv-btn--sm" aria-haspopup="dialog" aria-controls="pf-nc-dialog"
                     aria-disabled="@(nc.CanRequest ? "false" : "true")" title="@(nc.CanRequest ? null : NameChangeRules.OnePending)">
-                @Icons.Svg("user-pen", 14) Request Name Change
+                @Icons.Svg("user-pen", 14) Request Profile Change
             </button>
             @if (!nc.CanRequest)
             {
@@ -195,36 +212,80 @@
             }
 
             @* The pop-up opens ONLY for data-open="true" (a refused request comes back with it open). Razor would write
-               data-open="" for a null value, so the value is always "true" or "false". *@
+               data-open="" for a null value, so the value is always "true" or "false". It starts from the saved values. *@
             <dialog id="pf-nc-dialog" class="sv-dialog sv-ncdlg" aria-labelledby="pf-nc-dtitle" data-open="@(nc.OpenDialog ? "true" : "false")">
                 <form method="post" asp-controller="ProviderProfile" asp-action="RequestNameChange" class="sv-dialog__form" data-sv-once data-sv-nc-form
-                      data-current-first="@nc.CurrentFirst" data-current-middle="@nc.CurrentMiddle" data-current-last="@nc.CurrentLast">
-                    <h2 id="pf-nc-dtitle" class="sv-dialog__title">Request Name Change</h2>
-                    <p class="sv-dialog__text">Type your name exactly as it should appear to customers. Now: <strong>@nc.CurrentName</strong></p>
+                      data-current-first="@nc.CurrentFirst" data-current-middle="@nc.CurrentMiddle" data-current-last="@nc.CurrentLast"
+                      data-current-business="@nc.CurrentBusinessName" data-current-phone="@nc.CurrentPhone" data-current-address="@nc.CurrentAddress"
+                      data-current-fee="@(nc.CurrentBaseFee?.ToString("0.00", inv))">
+                    <h2 id="pf-nc-dtitle" class="sv-dialog__title">Request Profile Change</h2>
+                    <p class="sv-dialog__text">Change what should be different; leave the rest as it is. Customers see the new details once an administrator approves them.</p>
                     <p class="sv-formerr" role="alert" data-sv-nc-error hidden="@(nc.FormError is null ? "hidden" : null)">@nc.FormError</p>
 
-                    <div class="sv-fld">
-                        <label for="pf-nc-first">First Name</label>
-                        <input id="pf-nc-first" name="FirstName" type="text" value="@ncForm.FirstName" required maxlength="100" autocomplete="given-name"
-                               aria-invalid="@(firstErr is null ? null : "true")" />
-                        @if (firstErr is not null) { <p class="sv-fld__err" role="alert">@firstErr</p> }
+                    <div class="sv-ncdlg__grid">
+                        <div class="sv-fld">
+                            <label for="pf-nc-first">First Name</label>
+                            <input id="pf-nc-first" name="FirstName" type="text" value="@ncForm.FirstName" required maxlength="100" autocomplete="given-name"
+                                   aria-invalid="@(firstErr is null ? null : "true")" />
+                            @if (firstErr is not null) { <p class="sv-fld__err" role="alert">@firstErr</p> }
+                        </div>
+                        <div class="sv-fld">
+                            <label for="pf-nc-middle">Middle Name <span class="sv-fld__opt">(optional)</span></label>
+                            <input id="pf-nc-middle" name="MiddleName" type="text" value="@ncForm.MiddleName" maxlength="100" autocomplete="additional-name"
+                                   aria-invalid="@(middleErr is null ? null : "true")" />
+                            @if (middleErr is not null) { <p class="sv-fld__err" role="alert">@middleErr</p> }
+                        </div>
+                        <div class="sv-fld">
+                            <label for="pf-nc-last">Last Name</label>
+                            <input id="pf-nc-last" name="LastName" type="text" value="@ncForm.LastName" required maxlength="100" autocomplete="family-name"
+                                   aria-invalid="@(lastErr is null ? null : "true")" />
+                            @if (lastErr is not null) { <p class="sv-fld__err" role="alert">@lastErr</p> }
+                        </div>
                     </div>
+
                     <div class="sv-fld">
-                        <label for="pf-nc-middle">Middle Name</label>
-                        <input id="pf-nc-middle" name="MiddleName" type="text" value="@ncForm.MiddleName" required minlength="2" maxlength="100" autocomplete="additional-name"
-                               aria-invalid="@(middleErr is null ? null : "true")" />
-                        @if (middleErr is not null) { <p class="sv-fld__err" role="alert">@middleErr</p> }
+                        <label for="pf-nc-business">Business Name</label>
+                        <input id="pf-nc-business" name="BusinessName" type="text" value="@ncForm.BusinessName" required maxlength="155" autocomplete="organization"
+                               aria-invalid="@(bizErr is null ? null : "true")" />
+                        @if (bizErr is not null) { <p class="sv-fld__err" role="alert">@bizErr</p> }
                     </div>
+
+                    <div class="sv-ncdlg__grid sv-ncdlg__grid--2">
+                        <div class="sv-fld">
+                            <label for="pf-nc-phone">Phone Number</label>
+                            <input id="pf-nc-phone" name="PhoneNumber" type="tel" value="@ncForm.PhoneNumber" required maxlength="13" inputmode="tel" autocomplete="tel"
+                                   pattern="(09[0-9]{9}|\+639[0-9]{9})" placeholder="09171234567" title="11-digit mobile number like 09171234567 (or +639171234567), digits only"
+                                   aria-invalid="@(phoneErr is null ? null : "true")" />
+                            @if (phoneErr is not null) { <p class="sv-fld__err" role="alert">@phoneErr</p> }
+                        </div>
+                        <div class="sv-fld">
+                            <label for="pf-nc-fee">Base Fee in PHP</label>
+                            <input id="pf-nc-fee" name="BaseFee" type="number" min="@BaseFeeRules.Min" max="@BaseFeeRules.Max" step="0.01" inputmode="decimal" required
+                                   value="@(BaseFeeRules.ForInput(ncForm.BaseFee))" data-sv-basefee aria-describedby="pf-nc-fee-msg"
+                                   data-msg-required="@BaseFeeRules.RequiredMessage" data-msg-min="@BaseFeeRules.MinMessage"
+                                   data-msg-max="@BaseFeeRules.MaxMessage" data-msg-nan="@BaseFeeRules.NotANumberMessage"
+                                   aria-invalid="@(feeErr is null ? null : "true")" />
+                            <p class="sv-fld__err" id="pf-nc-fee-msg" role="alert" hidden="@(feeErr is null ? "hidden" : null)">@feeErr</p>
+                        </div>
+                    </div>
+
                     <div class="sv-fld">
-                        <label for="pf-nc-last">Last Name</label>
-                        <input id="pf-nc-last" name="LastName" type="text" value="@ncForm.LastName" required maxlength="100" autocomplete="family-name"
-                               aria-invalid="@(lastErr is null ? null : "true")" />
-                        @if (lastErr is not null) { <p class="sv-fld__err" role="alert">@lastErr</p> }
+                        <label for="pf-nc-address">Business Address</label>
+                        @* the Cebu City addresses of the registration form (an older saved address may be kept as it is) *@
+                        <select id="pf-nc-address" name="Address" required autocomplete="street-address" aria-invalid="@(addressErr is null ? null : "true")">
+                            <option value="">Choose your business address</option>
+                            @foreach (var a in nc.AddressOptions)
+                            {
+                                <option value="@a" selected="@(string.Equals(a, ncForm.Address?.Trim(), StringComparison.Ordinal) ? "selected" : null)">@a</option>
+                            }
+                        </select>
+                        @if (addressErr is not null) { <p class="sv-fld__err" role="alert">@addressErr</p> }
                     </div>
+
                     <div class="sv-fld">
                         <label for="pf-nc-reason">Reason <span class="sv-fld__opt">(up to 255 characters)</span></label>
                         <textarea id="pf-nc-reason" name="Reason" rows="3" required maxlength="255"
-                                  placeholder="For example: I got married and use my husband's last name."
+                                  placeholder="For example: I got married and use my husband's last name, or I moved my business."
                                   aria-invalid="@(reasonErr is null ? null : "true")">@ncForm.Reason</textarea>
                         @if (reasonErr is not null) { <p class="sv-fld__err" role="alert">@reasonErr</p> }
                     </div>
@@ -237,6 +298,53 @@
             </dialog>
         </section>
     }
+
+    @{
+        var pwCurrentErr = Model.PasswordErrorFor("CurrentPassword");
+        var pwNewErr = Model.PasswordErrorFor("NewPassword");
+        var pwConfirmErr = Model.PasswordErrorFor("ConfirmPassword");
+    }
+    <!-- Change Password (database v2.14): each box has its own eye (_PasswordToggle + password-toggle.js) -->
+    <section class="sv-panel sv-pf__card" id="pf-password" aria-labelledby="pf-pw-title">
+        <h2 id="pf-pw-title" class="sv-pf__title">Change Password</h2>
+        <p class="sv-pf__hint">Use at least 8 characters with a letter and a number.</p>
+
+        <form method="post" asp-controller="ProviderProfile" asp-action="ChangePassword" class="sv-pf__form sv-pf__pwform" data-sv-once data-sv-pw-form>
+            @if (!string.IsNullOrEmpty(Model.PasswordFormError))
+            {
+                <p class="sv-formerr" role="alert">@Model.PasswordFormError</p>
+            }
+            <p class="sv-formerr" role="alert" data-sv-pw-error hidden></p>
+            <div class="sv-fld">
+                <label for="pf-pw-current">Current Password</label>
+                <div class="sv-pwfield">
+                    <input id="pf-pw-current" name="CurrentPassword" type="password" maxlength="@PasswordRules.MaxLength" autocomplete="current-password" required
+                           aria-invalid="@(pwCurrentErr is null ? null : "true")" />
+                    <partial name="_PasswordToggle" model="@("pf-pw-current")" />
+                </div>
+                @if (pwCurrentErr is not null) { <p class="sv-fld__err" role="alert">@pwCurrentErr</p> }
+            </div>
+            <div class="sv-fld">
+                <label for="pf-pw-new">New Password</label>
+                <div class="sv-pwfield">
+                    <input id="pf-pw-new" name="NewPassword" type="password" minlength="@PasswordRules.MinLength" maxlength="@PasswordRules.MaxLength" autocomplete="new-password" required
+                           aria-invalid="@(pwNewErr is null ? null : "true")" />
+                    <partial name="_PasswordToggle" model="@("pf-pw-new")" />
+                </div>
+                @if (pwNewErr is not null) { <p class="sv-fld__err" role="alert">@pwNewErr</p> }
+            </div>
+            <div class="sv-fld">
+                <label for="pf-pw-confirm">Confirm New Password</label>
+                <div class="sv-pwfield">
+                    <input id="pf-pw-confirm" name="ConfirmPassword" type="password" maxlength="@PasswordRules.MaxLength" autocomplete="new-password" required
+                           aria-invalid="@(pwConfirmErr is null ? null : "true")" />
+                    <partial name="_PasswordToggle" model="@("pf-pw-confirm")" />
+                </div>
+                @if (pwConfirmErr is not null) { <p class="sv-fld__err" role="alert">@pwConfirmErr</p> }
+            </div>
+            <button type="submit" class="sv-btn sv-btn--primary sv-btn--block sv-btn--sm">Update Password</button>
+        </form>
+    </section>
 
     <!-- Services offered -->
     <section class="sv-panel sv-pf__card" aria-labelledby="pf-svc-title">
@@ -291,5 +399,6 @@
 </div>
 
 @section Scripts {
+    <script src="~/js/base-fee.js" asp-append-version="true"></script>
     <script src="~/js/provider-profile.js" asp-append-version="true"></script>
 }

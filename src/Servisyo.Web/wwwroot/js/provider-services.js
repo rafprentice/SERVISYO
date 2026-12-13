@@ -4,6 +4,29 @@
 (function () {
     "use strict";
 
+    // ---------- v2.16: a price box never holds more than ₱100,000 ----------
+    // A key or a paste that would go past the max is undone and the message under the box shows until the next change
+    // that fits; "e", "+" and "-" are blocked. The server checks again (ServiceRules.MaxPrice).
+    document.querySelectorAll("input[data-sv-price-cap]").forEach(function (box) {
+        var max = Number(box.getAttribute("max"));
+        var note = document.getElementById(box.getAttribute("data-sv-price-cap"));
+        var good = box.value;
+        box.addEventListener("keydown", function (e) {
+            if (["e", "E", "+", "-"].indexOf(e.key) >= 0) e.preventDefault();
+        });
+        box.addEventListener("focus", function () { good = box.value; });
+        box.addEventListener("input", function () {
+            var raw = (box.value || "").trim();
+            if (raw !== "" && isFinite(Number(raw)) && Number(raw) > max) {
+                box.value = good;
+                if (note) note.hidden = false;
+                return;
+            }
+            if (note) note.hidden = true;
+            if (!(box.validity && box.validity.badInput)) good = box.value;
+        });
+    });
+
     // ---------- Activate / Deactivate: send each button press once ----------
     document.querySelectorAll("form[data-sv-once]").forEach(function (form) {
         form.addEventListener("submit", function (event) {
@@ -28,7 +51,9 @@
     document.addEventListener("keydown", function (event) { if (event.key === "Escape") closeTips(null); });
 
     function clearProblems(form) {
-        form.querySelectorAll(".sv-fld__err, .sv-formerr").forEach(function (note) { note.remove(); });
+        form.querySelectorAll(".sv-fld__err:not([data-sv-cap-note]), .sv-formerr").forEach(function (note) { note.remove(); });
+        // v2.16: the "at most 100,000" notes stay on the page (the price box shows them again), they are only hidden
+        form.querySelectorAll("[data-sv-cap-note]").forEach(function (note) { note.hidden = true; });
         form.querySelectorAll("[aria-invalid]").forEach(function (box) { box.removeAttribute("aria-invalid"); });
         form.removeAttribute("data-busy");
         form.classList.remove("is-busy");

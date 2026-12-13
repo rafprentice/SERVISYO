@@ -10,7 +10,8 @@ namespace Servisyo.Tests;
 
 /// Database v2.2: ADMIN_ACTIONS points to its target through one FOREIGN KEY column per kind of target
 /// (no polymorphic TARGET_ID, no "USER" type). The real CHECK / FOREIGN KEY behaviour is tested by the
-/// self-test in docs/sql/DatabaseDesign-v2.sql (test 29); these tests make sure the model and the SQL agree.
+/// self-test in docs/sql/DatabaseDesign-v2.sql (tests 29 and 53); these tests make sure the model and the SQL agree.
+/// Database v2.15 added a fifth target, ADMIN (TARGET_ADMIN_ID -> USERS).
 public class AdminTargetsTests
 {
     private static IEntityType AdminActionModel()
@@ -24,6 +25,7 @@ public class AdminTargetsTests
     [InlineData("TargetProviderId", "TARGET_PROVIDER_ID", typeof(Provider))]
     [InlineData("TargetReviewId", "TARGET_REVIEW_ID", typeof(Review))]
     [InlineData("TargetCategoryId", "TARGET_CATEGORY_ID", typeof(ServiceCategory))]
+    [InlineData("TargetAdminId", "TARGET_ADMIN_ID", typeof(User))]                     // v2.15
     public void EachTargetColumn_IsAForeignKey_ToItsOwnTable_AndNeverCascades(string property, string column, Type principal)
     {
         var entity = AdminActionModel();
@@ -45,21 +47,22 @@ public class AdminTargetsTests
     }
 
     [Fact]
-    public void TheChecks_AllowOnlyTheFourTypes_AndExactlyOneTarget()
+    public void TheChecks_AllowOnlyTheFiveTypes_AndExactlyOneTarget()
     {
         var checks = AdminActionModel().GetCheckConstraints().ToDictionary(c => c.ModelName, c => c.Sql);
 
-        Assert.Equal("[TARGET_TYPE] IN ('CUSTOMER','SERVICE_PROVIDER','REVIEW','CATEGORY')", checks["CK_ADMIN_ACTIONS_TARGET_TYPE"]);
+        Assert.Equal("[TARGET_TYPE] IN ('CUSTOMER','SERVICE_PROVIDER','REVIEW','CATEGORY','ADMIN')", ServisyoDbContext.AdminActionTargetTypeCheck);
+        Assert.Equal(ServisyoDbContext.AdminActionTargetTypeCheck, checks["CK_ADMIN_ACTIONS_TARGET_TYPE"]);
         Assert.Equal(ServisyoDbContext.AdminActionTargetCheck, checks["CK_ADMIN_ACTIONS_TARGET"]);
 
-        // every type: its own column IS NOT NULL and the other three IS NULL
+        // every type: its own column IS NOT NULL and the other four IS NULL
         var columns = new Dictionary<string, string>
         {
             ["CUSTOMER"] = "TARGET_CUSTOMER_ID", ["SERVICE_PROVIDER"] = "TARGET_PROVIDER_ID",
-            ["REVIEW"] = "TARGET_REVIEW_ID", ["CATEGORY"] = "TARGET_CATEGORY_ID"
+            ["REVIEW"] = "TARGET_REVIEW_ID", ["CATEGORY"] = "TARGET_CATEGORY_ID", ["ADMIN"] = "TARGET_ADMIN_ID"
         };
         var branches = Regex.Matches(ServisyoDbContext.AdminActionTargetCheck, @"\(\[TARGET_TYPE\] = '(\w+)'(.*?)\)").ToList();
-        Assert.Equal(4, branches.Count);
+        Assert.Equal(5, branches.Count);
         foreach (Match b in branches)
         {
             var type = b.Groups[1].Value;
@@ -85,6 +88,12 @@ public class AdminTargetsTests
         var k = AdminAction.ForCategory(1, "Category created", 2, "Plumbing");
         Assert.Equal(("CATEGORY", (int?)null, (int?)null, (int?)null, (int?)2), (k.TargetType, k.TargetCustomerId, k.TargetProviderId, k.TargetReviewId, k.TargetCategoryId));
         Assert.Equal(1, k.AdminUserId);
+
+        // v2.15: another administrator's account (its USER_ID)
+        var a = AdminAction.ForAdmin(1, "Account Suspended", 5, "why");
+        Assert.Equal(("ADMIN", (int?)null, (int?)null, (int?)null, (int?)null, (int?)5), (a.TargetType, a.TargetCustomerId, a.TargetProviderId, a.TargetReviewId, a.TargetCategoryId, a.TargetAdminId));
+        foreach (var other in new[] { c, p, r, k })
+            Assert.Null(other.TargetAdminId);
     }
 
     // ------------------------------------------------------------------ the migration SQL (AdminTargetsSql)

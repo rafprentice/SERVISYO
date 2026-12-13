@@ -22,7 +22,12 @@
                           website cancels them as provider no-shows (a test e-wallet payment is marked Refunded)
      v2.13 MoneyColumns   PRICE, PRICE_SNAPSHOT, TOTAL_FEE and BASE_FEE become MONEY: nothing else may use those columns
                           (another CHECK, an index, hand-made statistics, a calculated column, a schema-bound object),
-                          and every amount must be 0 or more with at most 2 decimals */
+                          and every amount must be 0 or more with at most 2 decimals
+     v2.14 ProviderProfileRequests  one service name per provider per category (a new UNIQUE index): no provider may
+                          have the same service name twice in one category; (INFO) older prices below the base fee stay
+     v2.15 AdminAccounts  the new ADMIN_ACTIONS FOREIGN KEY and index names must be free; (INFO) the administrators you
+                          have (only an active administrator can register another one)
+     v2.16 ServicePriceLimit  (INFO) services priced above 100,000 keep their price; a new or changed one is at most 100,000 */
 SET NOCOUNT ON;
 DECLARE @out TABLE (SEQ INT IDENTITY(1, 1) PRIMARY KEY, KIND NVARCHAR(4) NOT NULL, LINE NVARCHAR(1000) NOT NULL);
 
@@ -215,6 +220,70 @@ BEGIN
 
     INSERT @out (KIND, LINE)
     VALUES (N'INFO', N'v2.13: PRICE, PRICE_SNAPSHOT, TOTAL_FEE and BASE_FEE become MONEY. No amount changes (650.00 stays 650.00).');
+END
+
+-- ------------------------------------------------------------------ v2.14 ProviderProfileRequests
+IF NOT EXISTS (SELECT 1 FROM dbo.__EFMigrationsHistory WHERE MigrationId LIKE N'%[_]ProviderProfileRequests')
+BEGIN
+    -- the same grouping the UNIQUE index UX_SERVICES_PROVIDER_CATEGORY_NAME uses (the database's case-insensitive compare)
+    INSERT @out (KIND, LINE)
+    SELECT N'FIX', CONCAT(N'v2.14 services: PROVIDER_ID ', s.PROVIDER_ID, N' (', MIN(sp.BUSINESS_NAME), N') has ', COUNT(*),
+                          N' services named "', MIN(s.SERVICE_NAME), N'" in CATEGORY_ID ', s.CATEGORY_ID, N' (SERVICE_ID ', MIN(s.SERVICE_ID),
+                          N' and ', MAX(s.SERVICE_ID), CASE WHEN COUNT(*) > 2 THEN N' and more' ELSE N'' END,
+                          N'). Only one name per category is allowed now: rename or move the others (My Services > Edit Service), then check again.')
+    FROM dbo.SERVICES s
+    JOIN dbo.SERVICE_PROVIDERS sp ON sp.PROVIDER_ID = s.PROVIDER_ID
+    GROUP BY s.PROVIDER_ID, s.CATEGORY_ID, s.SERVICE_NAME
+    HAVING COUNT(*) > 1;
+
+    INSERT @out (KIND, LINE)
+    SELECT N'INFO', CONCAT(N'v2.14: ', COUNT(*), N' service(s) are priced at 0 or below their provider''s base fee. They keep their prices; ',
+                           N'a new or changed price must reach the base fee.')
+    FROM dbo.SERVICES s
+    JOIN dbo.SERVICE_PROVIDERS sp ON sp.PROVIDER_ID = s.PROVIDER_ID
+    WHERE s.PRICE <= 0 OR s.PRICE < ISNULL(sp.BASE_FEE, 0)
+    HAVING COUNT(*) > 0;
+
+    INSERT @out (KIND, LINE)
+    VALUES (N'INFO', N'v2.14: PROVIDER_NAME_CHANGE_REQUESTS gets four empty columns (business name, phone, address, base fee) and a CHECK; SERVICES gets UX_SERVICES_PROVIDER_CATEGORY_NAME.');
+END
+
+-- ------------------------------------------------------------------ v2.15 AdminAccounts
+IF NOT EXISTS (SELECT 1 FROM dbo.__EFMigrationsHistory WHERE MigrationId LIKE N'%[_]AdminAccounts')
+BEGIN
+    -- the two new names must not be used by something else
+    INSERT @out (KIND, LINE)
+    SELECT N'FIX', CONCAT(N'v2.15: the name ', o.name, N' is already used by ', o.type_desc, N' on ', OBJECT_NAME(o.parent_object_id),
+                          N'. Send this line to Claude; the update would stop on it.')
+    FROM sys.objects o
+    WHERE o.name = N'FK_ADMIN_ACTIONS_USERS_TARGET_ADMIN_ID';
+    INSERT @out (KIND, LINE)
+    SELECT N'FIX', CONCAT(N'v2.15: the index name ', i.name, N' is already used on ', OBJECT_NAME(i.object_id),
+                          N'. Send this line to Claude; the update would stop on it.')
+    FROM sys.indexes i
+    WHERE i.name = N'IX_ADMIN_ACTIONS_TARGET_ADMIN_ID';
+
+    INSERT @out (KIND, LINE)
+    SELECT N'INFO', CONCAT(N'v2.15: ', COUNT(*), N' administrator account(s), ', SUM(CASE WHEN ACCOUNT_STATUS = N'Active' THEN 1 ELSE 0 END),
+                           N' active. Only an active administrator can use Users > + Register Admin.')
+    FROM dbo.USERS
+    WHERE ROLE = N'Administrator';
+
+    INSERT @out (KIND, LINE)
+    VALUES (N'INFO', N'v2.15: ADMIN_ACTIONS gets an empty column TARGET_ADMIN_ID (FOREIGN KEY to USERS, index) and the ADMIN target in its two CHECKs; trg_Users_Audit gets the "registered a new Admin account" line.');
+END
+
+-- ------------------------------------------------------------------ v2.16 ServicePriceLimit
+IF NOT EXISTS (SELECT 1 FROM dbo.__EFMigrationsHistory WHERE MigrationId LIKE N'%[_]ServicePriceLimit')
+BEGIN
+    INSERT @out (KIND, LINE)
+    SELECT N'INFO', CONCAT(N'v2.16: ', COUNT(*), N' service(s) are priced over 100,000. They keep their price; a new or changed price must be 100,000 or less.')
+    FROM dbo.SERVICES
+    WHERE PRICE > 100000
+    HAVING COUNT(*) > 0;
+
+    INSERT @out (KIND, LINE)
+    VALUES (N'INFO', N'v2.16: only usp_AddService changes (a price is at most 100,000); no table or column changes.');
 END
 
 -- ------------------------------------------------------------------ the report

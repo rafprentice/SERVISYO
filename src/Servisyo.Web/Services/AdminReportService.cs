@@ -10,8 +10,9 @@ public record AdminReportResult(bool Allowed, AdminReportViewModel? Report);
 
 public interface IAdminReportService
 {
-    /// The monthly summary for one month ("2026-10"; empty = this month, Cebu time). Active administrators only.
-    Task<AdminReportResult> GetMonthlyAsync(int adminUserId, string? month, CancellationToken ct = default);
+    /// The monthly report for one month ("2026-10"; empty = this month, Cebu time) and one type ("dashboard" - the
+    /// default -, "summary", "details" or "all" = the three together). Active administrators only.
+    Task<AdminReportResult> GetMonthlyAsync(int adminUserId, string? month, string? type = null, CancellationToken ct = default);
 }
 
 /// How the numbers are worked out (stated on the report too):
@@ -19,10 +20,15 @@ public interface IAdminReportService
 ///  - revenue = total fee of the PAID bookings of that month ("Approve & Pay");
 ///  - platform fee = a percentage of revenue, from the setting Reports:PlatformFeePercent (default 10). SERVISYO stores no
 ///    commission yet, so this is an ESTIMATE; provider earnings = revenue - platform fee;
-///  - "in demand" = how many times a category's services were booked in the month (every status).
+///  - "in demand" = how many times a category's services were booked in the month (every status);
+///  - Details (database v2.15 request): every booking of the month with its payment, and the 10% (setting) platform fee of
+///    a PAID booking; every account registered in the month, in Cebu time. Nothing is stored: all of it is worked out here.
 public class AdminReportService : IAdminReportService
 {
     public const decimal DefaultPlatformFeePercent = 10m;
+
+    /// The Month list goes back at least to January 2026 (further when there are older records).
+    public static readonly DateOnly FirstReportMonth = new(2026, 1, 1);
     private static readonly TimeSpan Manila = TimeSpan.FromHours(8);
     private static readonly CultureInfo En = CultureInfo.InvariantCulture;
 
@@ -38,7 +44,7 @@ public class AdminReportService : IAdminReportService
         _feePercent = decimal.TryParse(configured, NumberStyles.Number, En, out var p) && p is >= 0 and <= 100 ? p : DefaultPlatformFeePercent;
     }
 
-    public async Task<AdminReportResult> GetMonthlyAsync(int adminUserId, string? month, CancellationToken ct = default)
+    public async Task<AdminReportResult> GetMonthlyAsync(int adminUserId, string? month, string? type = null, CancellationToken ct = default)
     {
         var admin = await _db.Users.AsNoTracking()
             .Where(u => u.UserId == adminUserId && u.Role == Roles.Administrator && u.AccountStatus == AccountStatuses.Active)
@@ -47,9 +53,11 @@ public class AdminReportService : IAdminReportService
         if (admin is null) return new(false, null);
 
         var nowCebu = _clock.GetUtcNow().ToOffset(Manila);
+        var thisMonth = new DateOnly(nowCebu.Year, nowCebu.Month, 1);
         var first = DateTime.TryParseExact(month, "yyyy-MM", En, DateTimeStyles.None, out var picked)
             ? new DateOnly(picked.Year, picked.Month, 1)
-            : new DateOnly(nowCebu.Year, nowCebu.Month, 1);
+            : thisMonth;
+        var reportType = ReportTypes.Parse(type);
         var next = first.AddMonths(1);
 
         var inMonth = _db.Bookings.AsNoTracking().Where(b => b.BookingDate >= first && b.BookingDate < next);
@@ -89,6 +97,7 @@ public class AdminReportService : IAdminReportService
         var pending = await _db.Providers.CountAsync(p => p.ApprovalStatus == ApprovalStatuses.Pending, ct);
         var newCustomers = await _db.Users.CountAsync(u => u.Role == Roles.Customer && u.CreatedAt >= monthStartUtc && u.CreatedAt < monthEndUtc, ct);
         var newProviders = await _db.Users.CountAsync(u => u.Role == Roles.ServiceProvider && u.CreatedAt >= monthStartUtc && u.CreatedAt < monthEndUtc, ct);
+        var newAdmins = await _db.Users.CountAsync(u => u.Role == Roles.Administrator && u.CreatedAt >= monthStartUtc && u.CreatedAt < monthEndUtc, ct);
 
         // ---- last 6 months (oldest first, ending with the chosen month)
         var trend = new List<ReportMonthRevenue>();
@@ -102,6 +111,8 @@ public class AdminReportService : IAdminReportService
 
         var vm = new AdminReportViewModel
         {
+            Type = reportType,
+            MonthOptions = await MonthOptionsAsync(thisMonth, first, ct),
             MonthKey = first.ToString("yyyy-MM", En),
             MonthLabel = first.ToString("MMMM yyyy", En),
             GeneratedText = nowCebu.ToString("MMM d, yyyy h:mm tt", En) + " (Cebu time)",
@@ -124,8 +135,102 @@ public class AdminReportService : IAdminReportService
             PendingApplications = pending,
             NewCustomers = newCustomers,
             NewProviders = newProviders,
+            NewAdmins = newAdmins,
             Trend = trend
         };
+
+        if (ReportTypes.ShowsDetails(reportType))          // Details, and All (v2.16)
+        {
+            vm.BookingLines = await BookingLinesAsync(first, next, ct);
+            vm.Registrations = await RegistrationsAsync(monthStartUtc, monthEndUtc, ct);
+        }
         return new(true, vm);
+    }
+
+    // ------------------------------------------------------------------ the Month list
+
+    /// Newest first: from the later of this month and the last booked month, down to the earlier of the first record
+    /// (an account or a booking) and January 2026. The chosen month is always in the list.
+    private async Task<IReadOnlyList<ReportMonthOption>> MonthOptionsAsync(DateOnly thisMonth, DateOnly chosen, CancellationToken ct)
+    {
+        var firstBooking = await _db.Bookings.AsNoTracking().MinAsync(b => (DateOnly?)b.BookingDate, ct);
+        var lastBooking = await _db.Bookings.AsNoTracking().MaxAsync(b => (DateOnly?)b.BookingDate, ct);
+        var firstAccount = await _db.Users.AsNoTracking().MinAsync(u => (DateTime?)u.CreatedAt, ct);
+
+        static DateOnly MonthOf(DateOnly d) => new(d.Year, d.Month, 1);
+        var oldest = FirstReportMonth;
+        if (firstBooking is DateOnly fb && MonthOf(fb) < oldest) oldest = MonthOf(fb);
+        if (firstAccount is DateTime fa)
+        {
+            var cebu = new DateTimeOffset(DateTime.SpecifyKind(fa, DateTimeKind.Utc)).ToOffset(Manila);
+            var m = new DateOnly(cebu.Year, cebu.Month, 1);
+            if (m < oldest) oldest = m;
+        }
+        var newest = thisMonth;
+        if (lastBooking is DateOnly lb && MonthOf(lb) > newest) newest = MonthOf(lb);
+        if (chosen > newest) newest = chosen;
+        if (chosen < oldest) oldest = chosen;
+
+        var list = new List<ReportMonthOption>();
+        for (var m = newest; m >= oldest && list.Count < 240; m = m.AddMonths(-1))       // at most 20 years
+            list.Add(new ReportMonthOption(m.ToString("yyyy-MM", En), m.ToString("MMMM yyyy", En)));
+        return list;
+    }
+
+    // ------------------------------------------------------------------ Details
+
+    private async Task<IReadOnlyList<ReportBookingLine>> BookingLinesAsync(DateOnly first, DateOnly next, CancellationToken ct)
+    {
+        var rows = await _db.Bookings.AsNoTracking()
+            .Where(b => b.BookingDate >= first && b.BookingDate < next)
+            .OrderBy(b => b.BookingDate).ThenBy(b => b.BookingTime).ThenBy(b => b.BookingId)
+            .Select(b => new
+            {
+                b.BookingId, b.BookingDate, b.BookingTime, b.TotalFee, b.Status, b.PaymentStatus,
+                CustomerFirst = b.Customer.User.FirstName, CustomerLast = b.Customer.User.LastName,
+                ProviderFirst = b.Provider.User.FirstName, ProviderLast = b.Provider.User.LastName, b.Provider.BusinessName,
+                Services = b.Services.OrderBy(s => s.BookingServiceId).Select(s => new { s.Service.ServiceName, s.Service.Category.CategoryName }).ToList(),
+                Method = b.PaymentDetail != null ? b.PaymentDetail.Payment.MethodName : null,
+                Reference = b.PaymentDetail != null ? b.PaymentDetail.TransactionReference : null,
+                PaymentRecord = b.PaymentDetail != null ? b.PaymentDetail.PaymentStatus : null
+            })
+            .ToListAsync(ct);
+
+        return rows.Select(r =>
+        {
+            var paid = r.PaymentStatus == PaymentStatuses.Paid;
+            var fee = paid ? Math.Round(r.TotalFee * _feePercent / 100m, 2, MidpointRounding.AwayFromZero) : (decimal?)null;
+            var when = r.BookingDate.ToDateTime(r.BookingTime).ToString("MMM d, yyyy h:mm tt", En);
+            var payment = r.Method is null
+                ? "Not paid yet"
+                : $"{r.Method} · {r.Reference}" + (r.PaymentRecord is null ? "" : $" ({PaymentWord(r.PaymentRecord)})");
+            return new ReportBookingLine(
+                r.BookingId, when,
+                $"{r.CustomerFirst} {r.CustomerLast}".Trim(),
+                string.Join(", ", r.Services.Select(s => s.ServiceName).Distinct()),
+                string.Join(", ", r.Services.Select(s => s.CategoryName).Distinct()),
+                $"{r.ProviderFirst} {r.ProviderLast}".Trim() + (string.IsNullOrWhiteSpace(r.BusinessName) ? "" : $" ({r.BusinessName})"),
+                payment, r.TotalFee, fee, r.Status, paid);
+        }).ToList();
+    }
+
+    /// "PendingCollection" -> "to collect"; the others as they are, in lower case.
+    private static string PaymentWord(string status) =>
+        status == PaymentRecordStatuses.PendingCollection ? "to collect" : status.ToLowerInvariant();
+
+    private async Task<IReadOnlyList<ReportRegistrationLine>> RegistrationsAsync(DateTime startUtc, DateTime endUtc, CancellationToken ct)
+    {
+        var rows = await _db.Users.AsNoTracking()
+            .Where(u => u.CreatedAt >= startUtc && u.CreatedAt < endUtc)
+            .OrderBy(u => u.CreatedAt).ThenBy(u => u.UserId)
+            .Select(u => new { u.FirstName, u.MiddleName, u.LastName, u.Role, u.Email, u.CreatedAt, u.AccountStatus })
+            .ToListAsync(ct);
+
+        return rows.Select(u => new ReportRegistrationLine(
+            string.Join(" ", new[] { u.FirstName, u.MiddleName, u.LastName }.Where(x => !string.IsNullOrWhiteSpace(x))),
+            u.Role == Roles.Administrator ? "Admin" : u.Role,
+            u.Email,
+            new DateTimeOffset(DateTime.SpecifyKind(u.CreatedAt, DateTimeKind.Utc)).ToOffset(Manila).ToString("MMM d, yyyy h:mm tt", En),
+            u.AccountStatus)).ToList();
     }
 }

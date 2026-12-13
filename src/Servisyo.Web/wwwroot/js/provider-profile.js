@@ -1,17 +1,21 @@
 /* Provider > My Profile.
    1. Sends each form once (stops double-clicks) and puts the cursor on the first problem.
-   2. "Request Name Change" (database v2.8): opens the pop-up ONLY when the button is clicked (or when the server sent
-      the form back with problems: data-open="true"), checks the obvious things before sending, and asks before a
-      request is cancelled.
-   3. Live: when an administrator answers (SignalR "nameChangeChanged", see live-bookings.js), the name card, the name
-      in the header and the locked name boxes are fetched again. If the live connection is down, every 30 seconds
-      while a request waits.
+   2. "Request Profile Change" (database v2.8 name change, v2.14 profile change): opens the pop-up ONLY when the button
+      is clicked (or when the server sent the form back with problems: data-open="true"), checks the obvious things
+      before sending (the middle name is optional), and asks before a request is cancelled.
+   3. Live: when an administrator answers (SignalR "nameChangeChanged", see live-bookings.js), the profile card, the
+      name and business in the header and the locked boxes are fetched again. If the live connection is down, every
+      30 seconds while a request waits.
+   4. Change Password (database v2.14): the new password must have 8+ characters with a letter and a number, and the
+      two new boxes must match. The eye buttons are password-toggle.js.
    The real checks happen on the server when a form is submitted. */
 (function () {
     "use strict";
 
     var LETTERS = "A-Za-zÀ-ÖØ-öø-ÿ";       // the same letters as InputRules.Name
     var NAME = new RegExp("^(?=.*[" + LETTERS + "])[" + LETTERS + "\\s.'-]+$");
+    var HAS_LETTER = new RegExp("[" + LETTERS + "]");
+    var PHONE = /^(09[0-9]{9}|\+639[0-9]{9})$/;          // the same as InputRules.Phone
     var refreshWaiting = false;
 
     function clean(value) { return (value || "").trim().replace(/\s+/g, " "); }
@@ -62,19 +66,35 @@
         var form = event.target;
         if (!form.matches || !form.matches("form[data-sv-nc-form]")) return;
 
-        var first = clean(form.elements.FirstName.value);
-        var middle = clean(form.elements.MiddleName.value);
-        var last = clean(form.elements.LastName.value);
-        var reason = (form.elements.Reason.value || "").trim();
+        function value(name) { return form.elements[name] ? form.elements[name].value || "" : ""; }
+        function current(name) { return form.getAttribute("data-current-" + name) || ""; }
+
+        var first = clean(value("FirstName"));
+        var middle = clean(value("MiddleName"));                 // optional (database v2.14)
+        var last = clean(value("LastName"));
+        var business = clean(value("BusinessName"));
+        var phone = value("PhoneNumber").replace(/[\s\-.()]/g, "");
+        var address = value("Address").trim();
+        var feeText = value("BaseFee").trim();
+        var fee = Number(feeText);
+        var reason = value("Reason").trim();
+        var savedPhone = current("phone").replace(/^\+63/, "0");
         var problem = "";
 
-        if (!first || !middle || !last) problem = "Enter your first, middle and last name.";
-        else if (!NAME.test(first) || !NAME.test(middle) || !NAME.test(last)) problem = "Please enter a valid name containing letters only.";
-        else if (middle.length < 2) problem = "Middle name must be at least 2 characters.";
-        else if (first === clean(form.getAttribute("data-current-first")) && middle === clean(form.getAttribute("data-current-middle"))
-                 && last === clean(form.getAttribute("data-current-last")))
-            problem = "That is already the name on your account. Change at least one of the names.";
-        else if (!reason) problem = "Tell the administrator why your name should change (for example: married, or a spelling mistake).";
+        if (!first || !last) problem = "Enter your first and last name.";
+        else if (!NAME.test(first) || !NAME.test(last) || (middle && !NAME.test(middle))) problem = "Please enter a valid name containing letters only.";
+        else if (middle && middle.length < 2) problem = "Middle name must be at least 2 characters.";
+        else if (!business) problem = "Enter your business name.";
+        else if (!HAS_LETTER.test(business)) problem = "The business name must contain letters.";
+        else if (!phone) problem = "Enter your phone number.";
+        else if (!PHONE.test(phone)) problem = "Enter an 11-digit mobile number like 09171234567 (or +639171234567), digits only.";
+        else if (!address) problem = "Choose your business address.";
+        else if (!feeText || !isFinite(fee) || fee < 1 || fee > 100000) problem = "Enter a base fee from 1 to 100,000 PHP.";
+        else if (first === clean(current("first")) && middle === clean(current("middle")) && last === clean(current("last"))
+                 && business === clean(current("business")) && phone.replace(/^\+63/, "0") === savedPhone
+                 && address === current("address").trim() && current("fee") !== "" && Math.round(fee * 100) === Math.round(Number(current("fee")) * 100))
+            problem = "Nothing was changed. Change at least one of the details before sending the request.";
+        else if (!reason) problem = "Tell the administrator why these details should change (for example: married, a new phone number or a new address).";
 
         if (problem) {
             event.preventDefault();
@@ -84,7 +104,30 @@
         showNcError(form, "");
     });
 
-    // ---- one submit only (registered after the check above, which may stop the submit first)
+    // ---- Change Password (database v2.14): the same rules as the server (PasswordRules), shown before sending
+    document.addEventListener("submit", function (event) {
+        var form = event.target;
+        if (!form.matches || !form.matches("form[data-sv-pw-form]")) return;
+
+        var currentPw = form.elements.CurrentPassword.value || "";
+        var newPw = form.elements.NewPassword.value || "";
+        var confirmPw = form.elements.ConfirmPassword.value || "";
+        var problem = "";
+        if (!currentPw) problem = "Enter your current password.";
+        else if (newPw.length < 8) problem = "The password must be at least 8 characters.";
+        else if (!/[A-Za-z]/.test(newPw) || !/\d/.test(newPw)) problem = "Password must contain at least one letter and one number.";
+        else if (newPw === currentPw) problem = "Choose a new password that is different from your current one.";
+        else if (newPw !== confirmPw) problem = "The passwords do not match.";
+
+        var box = form.querySelector("[data-sv-pw-error]");
+        if (box) {
+            box.textContent = problem;
+            if (problem) box.removeAttribute("hidden"); else box.setAttribute("hidden", "hidden");
+        }
+        if (problem) event.preventDefault();
+    });
+
+    // ---- one submit only (registered after the checks above, which may stop the submit first)
     document.addEventListener("submit", function (event) {
         var form = event.target;
         if (!form.matches || !form.matches("form[data-sv-once]")) return;

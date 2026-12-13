@@ -100,7 +100,7 @@ public static class AdminAttention
             {
                 Key = "name-change",
                 Tone = "warning",
-                Text = $"{Plural.Of(c.NameChangeRequests, "name change request")} pending review",
+                Text = $"{Plural.Of(c.NameChangeRequests, "profile change request")} pending review",   // database v2.14
                 ActionLabel = "Review Requests",
                 Action = AdminAttentionAction.NameChangeList
             });

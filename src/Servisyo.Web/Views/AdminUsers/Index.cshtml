@@ -23,6 +23,8 @@
 <h1 class="sv-dash__title">Users</h1>
 <p class="sv-dash__sub">View and manage all registered customer accounts.</p>
 
+<partial name="_UsersSwitch" model="@(("customers", Model.CountAll, Model.CountAdmins))" />
+
 @if (!string.IsNullOrEmpty(Model.FlashMessage))
 {
     <div class="sv-flash @(Model.FlashIsError ? "sv-flash--error" : "sv-flash--ok")" role="status">@Model.FlashMessage</div>

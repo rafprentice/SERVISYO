@@ -11,6 +11,7 @@ namespace Servisyo.Web.Controllers;
 
 /// "My Profile": a provider's own business information. Provider accounts only; the provider is always taken from the sign-in cookie.
 /// Database v2.8: an approved provider's name is locked, so they send a name change request here (an administrator answers).
+/// Database v2.14: the request covers the whole locked profile (a profile change request), and the page has Change Password.
 [Authorize(Roles = Roles.ServiceProvider)]
 [Route("provider/profile")]
 public class ProviderProfileController : Controller
@@ -46,7 +47,40 @@ public class ProviderProfileController : Controller
         return View(page);
     }
 
-    // ---------------------------------------------------------- name change requests (database v2.8)
+    // ---------------------------------------------------------- password (database v2.14)
+
+    [HttpPost("password")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ChangePassword(ProviderPasswordForm form, CancellationToken ct)
+    {
+        if (!TryGetUserId(out var userId)) return Forbid();
+
+        // the provider comes from the sign-in cookie; the service checks the current password and the rules
+        var result = await _profile.ChangePasswordAsync(userId, form, ct);
+        var denied = Denied(result.Access);
+        if (denied is not null) return await denied;
+
+        if (result.Saved)
+        {
+            TempData["Flash"] = result.Message;
+            TempData["FlashKind"] = "ok";
+            return RedirectToAction(nameof(Index));          // reload so a refresh does not send the form twice
+        }
+
+        // the page again (400) with the problems; the typed passwords are NOT sent back
+        var shown = await _profile.GetAsync(userId, null, null, ct);
+        var deniedShown = Denied(shown.Access);
+        if (deniedShown is not null) return await deniedShown;
+
+        var page = shown.Page!;
+        page.NameChange = await _nameChanges.GetSectionAsync(userId, ct);
+        page.PasswordErrors = result.FieldErrors;
+        page.PasswordFormError = result.FieldErrors.Count == 0 ? result.Message : null;
+        Response.StatusCode = StatusCodes.Status400BadRequest;
+        return View(nameof(Index), page);
+    }
+
+    // ---------------------------------------------------------- profile change requests (database v2.8, v2.14)
 
     [HttpPost("name-change")]
     [ValidateAntiForgeryToken]

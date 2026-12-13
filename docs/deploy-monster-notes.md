@@ -1,15 +1,17 @@
-# Deploy to MonsterASP (database v2.13)
+# Deploy to MonsterASP (database v2.16)
 
 The online database must be updated **before** the new website files go up: the new code reads the column
 `PROVIDER_UNAVAILABLE_DATES.APPROVED_BY_ACTION_ID` (v2.4), which the old database does not have.
 
-Before you start: on the laptop, the newest database script (now `tools\add-money-columns.ps1`, v2.13) ended with
+Before you start: on the laptop, the newest database script (now `tools\add-service-price-limit.ps1`, v2.16) ended with
 DONE, the site works with `dotnet run`, and the code is committed and pushed.
 
 Monster may be several steps behind the laptop (each step is one EF migration). For example, in November 2026 it
 still needed v2.1 to v2.6; after that deploy it still needs v2.7 (day-off requests), v2.8 (name change requests),
 v2.9 (inactive accounts), v2.10 (the System Logs standard format), v2.11 (completion proof), v2.12 (the start
-window of "Mark In Progress" and the provider no-show) and v2.13 (every peso amount is MONEY).
+window of "Mark In Progress" and the provider no-show), v2.13 (every peso amount is MONEY), v2.14 (optional middle
+name, one service name per category, prices from the base fee, profile change requests), v2.15 (administrators
+register administrators; the Admins tab) and v2.16 (a service price is at most 100,000).
 The file imports every missing step in date order.
 
 ## 1. Make the files (laptop)
@@ -21,6 +23,7 @@ It builds, runs the tests, and opens a folder `Documents\SERVISYO-deploy\<date-t
   - every step is all-or-nothing;
   - a step waits if an earlier one is missing;
   - v2.5 refuses to run while two providers share a day off;
+  - v2.14 refuses to run while a provider has the same service name twice in one category (the check below lists them);
   - the last check says whether the update is complete;
   - steps Monster already has are skipped, so it is safe to import again;
   - it starts with `SET QUOTED_IDENTIFIER ON` (the one-request-at-a-time indexes of v2.7 and v2.8 need it).
@@ -93,6 +96,24 @@ Do not delete anything else: the `uploads` folder (profile photos and proof phot
   *"System updated Booking #N: status 'Accepted' -> 'Cancelled' (Provider No-Show ...)"* line for each.
 - **Provider → My Services** (v2.13): prices look the same as before (₱650, ₱850.50); add or edit a price, book it,
   and the booking total is right. In SSMS, `PRICE`, `PRICE_SNAPSHOT`, `TOTAL_FEE` and `BASE_FEE` show `money`.
+- **Register as Provider** (v2.14): the middle name can stay empty; a base fee of 0 is refused.
+- **Provider → My Services → Add Service** (v2.14): a price below the base fee (or 0) is refused with
+  *"The price must be at least your base fee (₱...)."*; the same name in the same category is refused with *"You already
+  have a service with this name under this category."*; the same name in another category is added.
+- **Provider → My Profile** (v2.14): **Request Profile Change** opens with the saved details filled in; **Change Password**
+  has an eye on each box, and a wrong current password is refused. **Admin → Profile Changes** shows each change old → new;
+  Approve updates the profile, and **System Logs** has one UPDATE line per changed field and *"... password changed."*
+- **Admin → Users → + Register Admin** (v2.15): a name with a number, a used email (*"This email address is already
+  registered."*) or a short password is shown in red while you type; a correct form adds the administrator, who can sign
+  in. **System Logs** has *"Admin {your name} registered a new Admin account: {name} ({email})."* **Users → Admins**: your
+  own row's Suspend / Deactivate are greyed out. First change the online `admin@servisyo.com` password if it is still
+  `admin123`.
+- **Export PDF Report** (v2.15): the Month list goes back to January 2026; Dashboard, Summary and Details each print
+  cleanly (Details in landscape, the table header repeats on every page). v2.16: **All** prints the three one after the
+  other (the Details pages in landscape).
+- **Provider → My Services → Add Service** (v2.16): the price box cannot hold more than 100,000 (typing past it is undone,
+  *"The price can be at most ₱100,000.00."*); the same for the base fee boxes. **+ Register Admin** accepts a middle
+  initial (*Ricardo M. Balsanilya*).
 - **Monster → Logs:** no new errors.
 
 ## The inactive-account clean-up (v2.9)

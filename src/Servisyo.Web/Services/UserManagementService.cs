@@ -93,6 +93,7 @@ public class UserManagementService : IUserManagementService
             CountSuspended = CountOf(AccountStatuses.Suspended),
             CountDeactivated = CountOf(AccountStatuses.Deactivated),
             CountAll = counts.Sum(c => c.Count),
+            CountAdmins = await _db.Users.CountAsync(u => u.Role == Roles.Administrator, ct),   // database v2.15: the Admins switch
             TotalMatching = matching,
             Page = page,
             PageCount = pageCount,

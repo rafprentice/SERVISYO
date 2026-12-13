@@ -1,0 +1,103 @@
+@using Servisyo.Web.Helpers
+@using Servisyo.Web.ViewModels
+@model AdminsPageViewModel
+@{
+    ViewData["Title"] = "Administrators";
+    Layout = "_PortalLayout";
+    ViewData["Shell"] = Model.Shell;
+    ViewData["ActiveNav"] = "users";
+}
+
+<p class="sv-eyebrow">Accounts</p>
+<h1 class="sv-dash__title">Users</h1>
+<p class="sv-dash__sub">Administrator accounts. New administrators can only be registered here, by a signed-in administrator.</p>
+
+<partial name="_UsersSwitch" model="@(("admins", Model.CountCustomers, Model.CountAdmins))" />
+
+@if (!string.IsNullOrEmpty(Model.FlashMessage))
+{
+    <div class="sv-flash @(Model.FlashIsError ? "sv-flash--error" : "sv-flash--ok")" role="status">@Model.FlashMessage</div>
+}
+
+<div class="sv-table-wrap">
+    <table class="sv-table">
+        <thead>
+            <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Email</th>
+                <th scope="col">Registered</th>
+                <th scope="col">Status</th>
+                <th scope="col" class="sv-table__right">Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var u in Model.Rows)
+            {
+                <tr class="@(u.IsSelf ? "is-self" : null)">
+                    <td>
+                        <div class="sv-table__name">
+                            <span class="sv-avatar sv-avatar--soft" aria-hidden="true">@u.Initials</span>
+                            <span>@u.Name @if (u.IsSelf) { <span class="sv-tag sv-tag--muted">You</span> }</span>
+                        </div>
+                    </td>
+                    <td class="sv-table__muted">@u.Email</td>
+                    <td class="sv-table__muted">@u.RegisteredText</td>
+                    <td><span class="sv-tag sv-tag--@u.StatusTone">@u.Status</span></td>
+                    <td class="sv-table__right">
+                        <div class="sv-table__acts">
+                            @foreach (var a in u.Actions)
+                            {
+                                <button type="button" class="sv-act sv-act--@a.Tone"
+                                        data-sv-action="@a.Action"
+                                        data-user-id="@u.UserId"
+                                        data-user-name="@u.Name"
+                                        data-title="@a.Title"
+                                        data-text="@a.Text"
+                                        data-label="@a.Label"
+                                        data-tone="@a.Tone"
+                                        data-asks-reason="@(a.AsksReason ? "true" : "false")">@a.Label</button>
+                            }
+                            @* the own row: the same buttons, disabled, so nobody can lock themselves out (the server refuses it too) *@
+                            @foreach (var a in u.LockedActions)
+                            {
+                                <button type="button" class="sv-act sv-act--@a.Tone" disabled aria-disabled="true"
+                                        title="@AdminAccountRules.SelfLock">@a.Label</button>
+                            }
+                        </div>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+<div class="sv-table__foot">
+    <span>@Plural.Of(Model.CountAdmins, "administrator") · @Model.CountActiveAdmins active</span>
+</div>
+
+<!-- One shared confirmation dialog; admin-users.js fills it in for the button that was clicked. -->
+<dialog id="sv-confirm" class="sv-dialog" aria-labelledby="sv-confirm-title">
+    <form method="post" asp-controller="AdminUsers" asp-action="ChangeAdminStatus" class="sv-dialog__form">
+        <h2 id="sv-confirm-title" class="sv-dialog__title"></h2>
+        <p class="sv-dialog__who"></p>
+        <p class="sv-dialog__text"></p>
+
+        <input type="hidden" name="UserId" />
+        <input type="hidden" name="Action" />
+
+        <div class="sv-dialog__reason" hidden>
+            <label for="sv-reason">Reason <span>(optional)</span></label>
+            <textarea id="sv-reason" name="Reason" rows="3" maxlength="255" placeholder="Why is this being done?"></textarea>
+            <p>Saved in the administrator activity log.</p>
+        </div>
+
+        <div class="sv-dialog__buttons">
+            <button type="button" class="sv-btn sv-btn--outline sv-btn--sm" data-sv-close>Cancel</button>
+            <button type="submit" class="sv-btn sv-btn--primary sv-btn--sm" id="sv-confirm-ok">Confirm</button>
+        </div>
+    </form>
+</dialog>
+
+@section Scripts {
+    <script src="~/js/admin-users.js" asp-append-version="true"></script>
+}

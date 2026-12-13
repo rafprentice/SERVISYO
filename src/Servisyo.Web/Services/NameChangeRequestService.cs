@@ -10,18 +10,22 @@ namespace Servisyo.Web.Services;
 /// Database v2.8: name change requests. An APPROVED provider cannot edit their name (ProviderLockRules), so they ask;
 /// an administrator approves (the new name is copied to USERS) or rejects (nothing changes). Every answer is an
 /// ADMIN_ACTIONS row saved in the same transaction, and the request points to it.
+/// Database v2.14: a PROFILE change request: the name, business name, phone number, address and base fee together.
+/// Approving copies every requested value (USERS: names and phone; SERVICE_PROVIDERS: business name, address, base fee);
+/// trg_Users_Audit / trg_Providers_Audit write one SYSTEM_LOGS line per changed field (old -> new). A request sent
+/// before v2.14 (name only) still works as before.
 public interface INameChangeRequestService
 {
-    /// The "Name on your account" card of My Profile. Null when the signed-in user is not an Active, Approved provider.
+    /// The "Locked Profile Details" card of My Profile. Null when the signed-in user is not an Active, Approved provider.
     Task<NameChangeSectionViewModel?> GetSectionAsync(int userId, CancellationToken ct = default);
 
-    /// The signed-in provider asks for a new name. Everything is checked first; nothing is saved when something is wrong.
+    /// The signed-in provider asks for new profile details. Everything is checked first; nothing is saved when something is wrong.
     Task<NameChangeResult> RequestAsync(int userId, NameChangeForm form, CancellationToken ct = default);
 
     /// The signed-in provider cancels their own request while it is still Pending.
     Task<NameChangeResult> CancelAsync(int userId, int requestId, CancellationToken ct = default);
 
-    /// Admin > Name Changes. Null when the signed-in user is not an Active administrator.
+    /// Admin > Profile Changes. Null when the signed-in user is not an Active administrator.
     Task<NameChangesPageViewModel?> GetListAsync(int adminUserId, string? status, int page, CancellationToken ct = default);
 
     /// Approve or reject a Pending request (Active administrators only).
@@ -59,10 +63,18 @@ public class NameChangeRequestService : INameChangeRequestService
 
     // ------------------------------------------------------------------ provider: My Profile
 
+    /// What the provider has now (the provider's User must be loaded).
+    private static ProfileValues Current(Provider p) =>
+        new(p.User.FirstName, p.User.MiddleName, p.User.LastName, p.BusinessName, p.User.PhoneNumber, p.Address, p.BaseFee);
+
+    private static ProfileValues Asked(ProviderNameChangeRequest r) =>
+        new(r.FirstName, r.MiddleName, r.LastName, r.BusinessName, r.PhoneNumber, r.Address, r.BaseFee);
+
     public async Task<NameChangeSectionViewModel?> GetSectionAsync(int userId, CancellationToken ct = default)
     {
         var provider = await ApprovedProviderAsync(userId, tracking: false, ct);
         if (provider is null) return null;
+        var now = Current(provider);
 
         var latest = await _db.NameChangeRequests.AsNoTracking()
             .Where(r => r.ProviderId == provider.ProviderId)
@@ -70,7 +82,7 @@ public class NameChangeRequestService : INameChangeRequestService
             .ThenByDescending(r => r.RequestedAt).ThenByDescending(r => r.RequestId)
             .Select(r => new
             {
-                r.RequestId, r.FirstName, r.MiddleName, r.LastName, r.Reason, r.Status, r.RequestedAt,
+                Request = r,
                 DecidedAt = r.DecidedBy != null ? (DateTime?)r.DecidedBy.CreatedAt : null
             })
             .FirstOrDefaultAsync(ct);
@@ -78,26 +90,90 @@ public class NameChangeRequestService : INameChangeRequestService
         NameChangeLine? line = null;
         if (latest is not null)
         {
-            var (label, tone) = NameChangeRules.Badge(latest.Status);
-            var when = latest.Status == NameChangeStatuses.Pending || latest.DecidedAt is null
-                ? "Sent " + NameChangeRules.When(latest.RequestedAt)
-                : (latest.Status == NameChangeStatuses.Approved ? "Approved " : "Answered ") + NameChangeRules.Date(latest.DecidedAt.Value);
-            line = new NameChangeLine(latest.RequestId, NameChangeRules.FullName(latest.FirstName, latest.MiddleName, latest.LastName),
-                latest.Reason, latest.Status, label, tone, when);
+            var r = latest.Request;
+            var (label, tone) = NameChangeRules.Badge(r.Status);
+            var when = r.Status == NameChangeStatuses.Pending || latest.DecidedAt is null
+                ? "Sent " + NameChangeRules.When(r.RequestedAt)
+                : (r.Status == NameChangeStatuses.Approved ? "Approved " : "Answered ") + NameChangeRules.Date(latest.DecidedAt.Value);
+            var changes = r.Status == NameChangeStatuses.Pending ? ProfileChanges.Between(now, Asked(r)) : ProfileChanges.Requested(Asked(r));
+            line = new NameChangeLine(r.RequestId, NameChangeRules.FullName(r.FirstName, r.MiddleName, r.LastName),
+                r.Reason, r.Status, label, tone, when, r.IsProfileRequest, changes);
         }
 
         var user = provider.User;
+        var addresses = CebuLocations.All.Select(l => l.Full).ToList();
+        if (!string.IsNullOrWhiteSpace(provider.Address) && !addresses.Contains(provider.Address.Trim()))
+            addresses.Insert(0, provider.Address.Trim());                    // an older address may be kept as it is
+
         return new NameChangeSectionViewModel
         {
-            CurrentName = NameChangeRules.FullName(user.FirstName, user.MiddleName, user.LastName),
+            CurrentName = now.FullName,
             CurrentFirst = user.FirstName,
             CurrentMiddle = user.MiddleName,
             CurrentLast = user.LastName,
+            CurrentBusinessName = provider.BusinessName,
+            CurrentPhone = user.PhoneNumber,
+            CurrentAddress = provider.Address,
+            CurrentBaseFee = provider.BaseFee,
             Pending = line is { Status: NameChangeStatuses.Pending } ? line : null,
             LastAnswer = line is { Status: not NameChangeStatuses.Pending } ? line : null,
-            // the pop-up starts from the current name
-            Form = new NameChangeForm { FirstName = user.FirstName, MiddleName = user.MiddleName, LastName = user.LastName }
+            AddressOptions = addresses,
+            // the pop-up starts from the saved values
+            Form = new NameChangeForm
+            {
+                FirstName = user.FirstName, MiddleName = user.MiddleName, LastName = user.LastName,
+                BusinessName = provider.BusinessName, PhoneNumber = user.PhoneNumber, Address = provider.Address?.Trim(),
+                BaseFee = provider.BaseFee
+            }
         };
+    }
+
+    /// Checks the form with the registration rules. Problems go to `errors` (one per box); returns what would be saved.
+    private static ProfileValues Check(NameChangeForm form, ProfileValues now, Dictionary<string, string> errors)
+    {
+        var first = ProfileRules.NormalizeName(form.FirstName);
+        var middle = ProfileRules.NormalizeName(form.MiddleName);
+        var last = ProfileRules.NormalizeName(form.LastName);
+
+        void CheckName(string field, string value, string missing)
+        {
+            if (value.Length == 0) errors[field] = missing;
+            else if (value.Length > NameChangeRules.MaxNameLength) errors[field] = NameChangeRules.TooLong;
+            else if (!InputRules.IsName(value)) errors[field] = InputRules.NameMessage;
+        }
+        CheckName("FirstName", first, NameChangeRules.FirstMissing);
+        // database v2.14: the middle name is optional; when one is typed, letters only and at least 2 characters
+        if (middle.Length > 0)
+        {
+            if (middle.Length > NameChangeRules.MaxNameLength) errors["MiddleName"] = NameChangeRules.TooLong;
+            else if (!InputRules.IsName(middle)) errors["MiddleName"] = InputRules.NameMessage;
+            else if (middle.Length < InputRules.MinMiddleNameLength) errors["MiddleName"] = InputRules.MiddleNameTooShortMessage;
+        }
+        CheckName("LastName", last, NameChangeRules.LastMissing);
+
+        // business name: required, at most 155 characters, with letters (the registration rule)
+        var business = ProfileRules.NormalizeName(form.BusinessName);
+        if (business.Length == 0) errors["BusinessName"] = NameChangeRules.BusinessMissing;
+        else if (business.Length > NameChangeRules.MaxBusinessNameLength) errors["BusinessName"] = NameChangeRules.BusinessTooLong;
+        else if (!InputRules.HasALetter(business)) errors["BusinessName"] = InputRules.BusinessNameMessage;
+
+        // phone: a Philippine mobile number, 09XXXXXXXXX or +639XXXXXXXXX, saved as 09XXXXXXXXX
+        var phone = ProfileRules.NormalizePhone(form.PhoneNumber);
+        if (phone is null) errors["PhoneNumber"] = NameChangeRules.PhoneMissing;
+        else if (!ProfileRules.IsValidPhone(phone)) errors["PhoneNumber"] = InputRules.PhoneMessage;
+
+        // address: one of the Cebu City addresses of the registration form, or the saved one kept as it is
+        var address = ProfileRules.NormalizeText(form.Address);
+        if (address is null) errors["Address"] = NameChangeRules.AddressMissing;
+        else if (CebuLocations.Find(address) is null && !string.Equals(address, now.Address?.Trim(), StringComparison.Ordinal))
+            errors["Address"] = CebuLocations.NotInListMessage;
+
+        // base fee: 1 to 100,000 PHP, centavos only (BaseFeeRules, the same rule as registration)
+        var feeProblem = BaseFeeRules.Check(form.BaseFee);
+        if (feeProblem is not null) errors["BaseFee"] = feeProblem;
+        var fee = form.BaseFee is decimal typed ? BaseFeeRules.Round(typed) : (decimal?)null;
+
+        return new ProfileValues(first, middle.Length == 0 ? null : middle, last, business, phone, address, fee);
     }
 
     public async Task<NameChangeResult> RequestAsync(int userId, NameChangeForm form, CancellationToken ct = default)
@@ -106,41 +182,30 @@ public class NameChangeRequestService : INameChangeRequestService
         var provider = await ApprovedProviderAsync(userId, tracking: false, ct);
         if (provider is null)
         {
-            _logger.LogWarning("Name change request refused: user {UserId} is not an active, approved provider.", userId);
-            return NameChangeResult.Refused(NameChangeOutcome.NotAllowed, "Only approved service providers can request a name change.");
+            _logger.LogWarning("Profile change request refused: user {UserId} is not an active, approved provider.", userId);
+            return NameChangeResult.Refused(NameChangeOutcome.NotAllowed, "Only approved service providers can request a profile change.");
         }
 
-        // 2. The new name: the same rules as at provider registration (AuthService.CheckCommon + the middle name).
-        var first = ProfileRules.NormalizeName(form.FirstName);
-        var middle = ProfileRules.NormalizeName(form.MiddleName);
-        var last = ProfileRules.NormalizeName(form.LastName);
-        var reason = ProfileRules.NormalizeText(form.Reason);
-
+        // 2. The new values: the same rules as at provider registration.
+        var now = Current(provider);
         var errors = new Dictionary<string, string>();
-        void CheckName(string field, string value, string missing)
-        {
-            if (value.Length == 0) errors[field] = missing;
-            else if (value.Length > NameChangeRules.MaxNameLength) errors[field] = NameChangeRules.TooLong;
-            else if (!InputRules.IsName(value)) errors[field] = InputRules.NameMessage;
-        }
-        CheckName("FirstName", first, NameChangeRules.FirstMissing);
-        CheckName("MiddleName", middle, NameChangeRules.MiddleMissing);
-        if (!errors.ContainsKey("MiddleName") && middle.Length < InputRules.MinMiddleNameLength)
-            errors["MiddleName"] = InputRules.MiddleNameTooShortMessage;
-        CheckName("LastName", last, NameChangeRules.LastMissing);
+        var asked = Check(form, now, errors);
 
+        var reason = ProfileRules.NormalizeText(form.Reason);
         if (reason is null) errors["Reason"] = NameChangeRules.ReasonMissing;
         else if (reason.Length > NameChangeRules.MaxReasonLength) errors["Reason"] = NameChangeRules.ReasonTooLong;
 
         if (errors.Count > 0)
             return new NameChangeResult(NameChangeOutcome.Invalid, "Please fix the highlighted fields.", errors);
 
-        // 3. It must really be a change (a different spelling or capital letter counts).
-        var user = provider.User;
-        if (first == ProfileRules.NormalizeName(user.FirstName)
-            && middle == ProfileRules.NormalizeName(user.MiddleName)
-            && last == ProfileRules.NormalizeName(user.LastName))
-            return NameChangeResult.Refused(NameChangeOutcome.Invalid, NameChangeRules.SameName);
+        // 3. It must really change something (a different spelling or capital letter counts).
+        //    The saved values are compared the way the form's values were cleaned ("Mary  Ann" = "Mary Ann", +639... = 09...).
+        var saved = new ProfileValues(ProfileRules.NormalizeName(now.First), ProfileRules.NormalizeName(now.Middle),
+            ProfileRules.NormalizeName(now.Last), ProfileRules.NormalizeName(now.BusinessName), ProfileRules.NormalizePhone(now.Phone),
+            ProfileRules.NormalizeText(now.Address), now.BaseFee);
+        var changes = ProfileChanges.Between(saved, asked);
+        if (changes.Count == 0)
+            return NameChangeResult.Refused(NameChangeOutcome.Invalid, NameChangeRules.NothingChanged);
 
         // 4. One waiting request at a time: checked and saved as ONE step (serializable); the filtered UNIQUE index
         //    UX_PROVIDER_NAME_CHANGE_REQUESTS_ONE_PENDING refuses a second one even from two clicks at the same moment.
@@ -150,12 +215,17 @@ public class NameChangeRequestService : INameChangeRequestService
         if (await _db.NameChangeRequests.AnyAsync(r => r.ProviderId == provider.ProviderId && r.Status == NameChangeStatuses.Pending, ct))
             return NameChangeResult.Refused(NameChangeOutcome.Invalid, NameChangeRules.OnePending);
 
+        // the whole requested profile is kept (only the NEW values; the current ones stay in USERS / SERVICE_PROVIDERS)
         _db.NameChangeRequests.Add(new ProviderNameChangeRequest
         {
             ProviderId = provider.ProviderId,
-            FirstName = first,
-            MiddleName = middle,
-            LastName = last,
+            FirstName = asked.First,
+            MiddleName = asked.Middle,
+            LastName = asked.Last,
+            BusinessName = asked.BusinessName,
+            PhoneNumber = asked.Phone,
+            Address = asked.Address,
+            BaseFee = asked.BaseFee,
             Reason = reason!,
             Status = NameChangeStatuses.Pending,
             RequestedAt = DateTime.UtcNow
@@ -169,11 +239,12 @@ public class NameChangeRequestService : INameChangeRequestService
         catch (DbUpdateException ex)
         {
             _db.ChangeTracker.Clear();
-            _logger.LogWarning(ex, "Name change request of provider {ProviderId} was not saved.", provider.ProviderId);
+            _logger.LogWarning(ex, "Profile change request of provider {ProviderId} was not saved.", provider.ProviderId);
             return NameChangeResult.Refused(NameChangeOutcome.Invalid, NameChangeRules.OnePending);
         }
 
-        _logger.LogInformation("Provider {ProviderId} requested a name change.", provider.ProviderId);
+        _logger.LogInformation("Provider {ProviderId} requested a profile change ({Fields}).", provider.ProviderId,
+            string.Join(", ", changes.Select(c => c.Label)));
         await PushAsync(provider.ProviderId, userId, "requested");
         return NameChangeResult.Ok(NameChangeRules.Sent);
     }
@@ -198,11 +269,11 @@ public class NameChangeRequestService : INameChangeRequestService
         catch (DbUpdateException ex)
         {
             _db.ChangeTracker.Clear();
-            _logger.LogWarning(ex, "Name change request {RequestId} was not cancelled.", requestId);
+            _logger.LogWarning(ex, "Profile change request {RequestId} was not cancelled.", requestId);
             return NameChangeResult.Refused(NameChangeOutcome.NotFound, NameChangeRules.NotFound);
         }
 
-        _logger.LogInformation("Provider {ProviderId} cancelled name change request {RequestId}.", provider.ProviderId, requestId);
+        _logger.LogInformation("Provider {ProviderId} cancelled profile change request {RequestId}.", provider.ProviderId, requestId);
         await PushAsync(provider.ProviderId, userId, "cancelled");
         return NameChangeResult.Ok(NameChangeRules.Cancelled);
     }
@@ -237,13 +308,22 @@ public class NameChangeRequestService : INameChangeRequestService
             .Skip((current - 1) * PageSize).Take(PageSize)
             .Select(r => new
             {
-                r.RequestId, r.ProviderId, r.FirstName, r.MiddleName, r.LastName, r.Reason, r.Status, r.RequestedAt,
+                Request = r,
                 CurFirst = r.Provider.User.FirstName, CurMiddle = r.Provider.User.MiddleName, CurLast = r.Provider.User.LastName,
+                CurPhone = r.Provider.User.PhoneNumber, CurAddress = r.Provider.Address, CurFee = r.Provider.BaseFee,
                 r.Provider.BusinessName, Account = r.Provider.User.AccountStatus,
                 DecidedAt = r.DecidedBy != null ? (DateTime?)r.DecidedBy.CreatedAt : null,
                 DecidedBy = r.DecidedBy != null ? r.DecidedBy.Admin.FirstName : null
             })
             .ToListAsync(ct);
+
+        // database v2.14: a waiting request that RAISES the base fee: how many active services are priced below the new fee
+        var raises = rows.Where(x => x.Request.Status == NameChangeStatuses.Pending && x.Request.BaseFee is decimal f && f > (x.CurFee ?? 0))
+            .Select(x => new { x.Request.ProviderId, Fee = x.Request.BaseFee!.Value })
+            .ToList();
+        var below = new Dictionary<int, int>();
+        foreach (var raise in raises)
+            below[raise.ProviderId] = await _db.Services.CountAsync(s => s.ProviderId == raise.ProviderId && s.IsActive && s.Price < raise.Fee, ct);
 
         return new NameChangesPageViewModel
         {
@@ -254,26 +334,36 @@ public class NameChangeRequestService : INameChangeRequestService
             CountRejected = CountOf(NameChangeStatuses.Rejected),
             Page = current,
             PageCount = pageCount,
-            Rows = rows.Select(r =>
+            Rows = rows.Select(x =>
             {
-                var currentName = NameChangeRules.FullName(r.CurFirst, r.CurMiddle, r.CurLast);
+                var r = x.Request;
+                var now = new ProfileValues(x.CurFirst, x.CurMiddle, x.CurLast, x.BusinessName, x.CurPhone, x.CurAddress, x.CurFee);
+                var currentName = now.FullName;
                 var (label, tone) = NameChangeRules.Badge(r.Status);
+                var pending = r.Status == NameChangeStatuses.Pending;
+                var lowCount = pending && below.TryGetValue(r.ProviderId, out var n) ? n : 0;
                 return new NameChangeRowViewModel
                 {
                     RequestId = r.RequestId,
                     ProviderId = r.ProviderId,
                     CurrentName = currentName,
                     Initials = NameFormat.Initials(currentName),
-                    BusinessName = r.BusinessName,
-                    AccountNote = r.Account == AccountStatuses.Active ? null : r.Account,
+                    BusinessName = x.BusinessName,
+                    AccountNote = x.Account == AccountStatuses.Active ? null : x.Account,
                     NewName = NameChangeRules.FullName(r.FirstName, r.MiddleName, r.LastName),
+                    IsProfileRequest = r.IsProfileRequest,
+                    // waiting: old -> new against the saved profile; answered: what it asked (the old values are gone)
+                    Changes = pending ? ProfileChanges.Between(now, Asked(r)) : ProfileChanges.Requested(Asked(r)),
+                    Warning = lowCount == 0 ? null
+                        : $"{Plural.Of(lowCount, "active service")} {(lowCount == 1 ? "is" : "are")} priced below the new base fee of {NameChangeRules.Fee(r.BaseFee)}. "
+                          + "They keep their prices; a new or changed price must reach the new fee.",
                     Reason = r.Reason,
                     RequestedText = NameChangeRules.When(r.RequestedAt),
                     Status = r.Status,
-                    StatusLabel = r.Status == NameChangeStatuses.Pending ? NameChangeRules.PendingLabel : label,
+                    StatusLabel = pending ? NameChangeRules.PendingLabel : label,
                     StatusTone = tone,
-                    DecidedText = r.DecidedAt is null ? null
-                        : $"{(r.Status == NameChangeStatuses.Approved ? "Approved" : "Rejected")} by {r.DecidedBy} on {NameChangeRules.Date(r.DecidedAt.Value)}"
+                    DecidedText = x.DecidedAt is null ? null
+                        : $"{(r.Status == NameChangeStatuses.Approved ? "Approved" : "Rejected")} by {x.DecidedBy} on {NameChangeRules.Date(x.DecidedAt.Value)}"
                 };
             }).ToList()
         };
@@ -286,7 +376,7 @@ public class NameChangeRequestService : INameChangeRequestService
             && u.Role == Roles.Administrator && u.AccountStatus == AccountStatuses.Active, ct);
         if (!isAdmin)
         {
-            _logger.LogWarning("Name change decision refused: user {UserId} is not an active administrator.", adminUserId);
+            _logger.LogWarning("Profile change decision refused: user {UserId} is not an active administrator.", adminUserId);
             return new(NameChangeDecisionOutcome.NotAllowed, "You don't have permission to do that.");
         }
 
@@ -298,28 +388,44 @@ public class NameChangeRequestService : INameChangeRequestService
             .Include(r => r.Provider).ThenInclude(p => p.User)
             .FirstOrDefaultAsync(r => r.RequestId == requestId, ct);
         if (request is null)
-            return new(NameChangeDecisionOutcome.NotFound, "That name change request was not found. The provider may have cancelled it.");
+            return new(NameChangeDecisionOutcome.NotFound, "That profile change request was not found. The provider may have cancelled it.");
 
-        var user = request.Provider.User;
-        var oldName = NameChangeRules.FullName(user.FirstName, user.MiddleName, user.LastName);
-        var newName = NameChangeRules.FullName(request.FirstName, request.MiddleName, request.LastName);
+        var provider = request.Provider;
+        var user = provider.User;
+        var now = Current(provider);
+        var asked = Asked(request);
+        var oldName = now.FullName;
+        var newName = asked.FullName;
+        var what = request.IsProfileRequest ? "profile change request" : "name change request";
         if (request.Status != NameChangeStatuses.Pending)
-            return new(NameChangeDecisionOutcome.Invalid, $"The name change request of {oldName} was already {request.Status.ToLowerInvariant()}. The list shows the latest.");
+            return new(NameChangeDecisionOutcome.Invalid, $"The {what} of {oldName} was already {request.Status.ToLowerInvariant()}. The list shows the latest.");
 
-        // 2. The admin log entry (REASON = "old name to new name") and the answer that points to it: one SaveChanges.
+        // 2. The admin log entry and the answer that points to it: one SaveChanges.
+        //    REASON: "old name to new name" (a name-only request), or every changed field, old to new (v2.14).
+        var changes = ProfileChanges.Between(now, asked);
+        var logReason = request.IsProfileRequest
+            ? (changes.Count == 0 ? $"{oldName}: no change left" : $"{oldName}: {ProfileChanges.Summary(changes)}")
+            : $"{oldName} to {newName}";
         var adminLog = AdminAction.ForProvider(adminUserId,
             approve ? NameChangeRequestsSql.ApprovedActionType : NameChangeRequestsSql.RejectedActionType,
-            request.ProviderId, NameFormat.Truncate($"{oldName} to {newName}", 255));
+            request.ProviderId, NameFormat.Truncate(logReason, 255));
         adminLog.CreatedAt = DateTime.UtcNow;
         _db.AdminActions.Add(adminLog);
         request.Status = approve ? NameChangeStatuses.Approved : NameChangeStatuses.Rejected;
         request.DecidedBy = adminLog;
         if (approve)
         {
-            // the name lives in ONE place (USERS); the USERS audit trigger keeps the old one in SYSTEM_LOGS
+            // each value lives in ONE place (USERS / SERVICE_PROVIDERS); the audit triggers keep the old ones in SYSTEM_LOGS
             user.FirstName = request.FirstName;
             user.MiddleName = request.MiddleName;
             user.LastName = request.LastName;
+            if (request.IsProfileRequest)
+            {
+                provider.BusinessName = request.BusinessName!;
+                user.PhoneNumber = request.PhoneNumber;
+                provider.Address = request.Address;
+                provider.BaseFee = request.BaseFee;
+            }
         }
 
         try
@@ -330,15 +436,20 @@ public class NameChangeRequestService : INameChangeRequestService
         catch (DbUpdateException ex)
         {
             _db.ChangeTracker.Clear();
-            _logger.LogWarning(ex, "The decision on name change request {RequestId} was not saved.", requestId);
+            _logger.LogWarning(ex, "The decision on profile change request {RequestId} was not saved.", requestId);
             return new(NameChangeDecisionOutcome.Invalid, $"The answer to {oldName}'s request could not be saved. Another administrator may have just answered it; the list shows the latest.");
         }
 
-        _logger.LogInformation("Admin {AdminUserId} {Decision} name change request {RequestId} of provider {ProviderId}.",
-            adminUserId, approve ? "approved" : "rejected", requestId, request.ProviderId);
+        _logger.LogInformation("Admin {AdminUserId} {Decision} {What} {RequestId} of provider {ProviderId}.",
+            adminUserId, approve ? "approved" : "rejected", what, requestId, request.ProviderId);
         await PushAsync(request.ProviderId, user.UserId, approve ? "approved" : "rejected");
+        if (!request.IsProfileRequest)
+            return new(NameChangeDecisionOutcome.Success, approve
+                ? $"Name changed: {oldName} is now {newName}."
+                : $"The name change request of {oldName} (to {newName}) was rejected. Their name stays the same.");
+        var fields = changes.Count == 0 ? "nothing was different any more" : string.Join(", ", changes.Select(c => c.Label.ToLowerInvariant()));
         return new(NameChangeDecisionOutcome.Success, approve
-            ? $"Name changed: {oldName} is now {newName}."
-            : $"The name change request of {oldName} (to {newName}) was rejected. Their name stays the same.");
+            ? $"Profile updated for {oldName}: {fields}."
+            : $"The profile change request of {oldName} was rejected. Their profile stays the same.");
     }
 }

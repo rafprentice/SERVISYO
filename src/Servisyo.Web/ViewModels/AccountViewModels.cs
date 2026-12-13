@@ -78,8 +78,8 @@ public abstract class RegisterBaseViewModel
     [RegularExpression(InputRules.Name, ErrorMessage = InputRules.NameMessage)]
     public string FirstName { get; set; } = string.Empty;
 
-    /// Required on the provider form (the database procedure usp_RegisterProvider requires it); at least 2 characters.
-    [Required(ErrorMessage = "Please enter your middle name."), Display(Name = "Middle name")]
+    /// Optional (database v2.14: also for providers). When one is typed: letters only, at least 2 characters.
+    [Display(Name = "Middle name (optional)")]
     [StringLength(100, MinimumLength = 2, ErrorMessage = "Middle name must be at least 2 characters if provided.")]
     [RegularExpression(InputRules.Name, ErrorMessage = InputRules.NameMessage)]
     public string? MiddleName { get; set; }

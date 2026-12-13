@@ -3,7 +3,7 @@
 @using Servisyo.Web.ViewModels
 @model NameChangesPageViewModel
 @{
-    ViewData["Title"] = "Name Changes";
+    ViewData["Title"] = "Profile Changes";
     Layout = "_PortalLayout";
     ViewData["Shell"] = Model.Shell;
     ViewData["ActiveNav"] = "namechanges";
@@ -23,8 +23,8 @@
 <partial name="_AdminToast" />
 
 <p class="sv-eyebrow">Requests</p>
-<h1 class="sv-dash__title">Name Change Requests</h1>
-<p class="sv-dash__sub">Approved providers cannot edit their own name. Review what they asked for and approve or reject it.</p>
+<h1 class="sv-dash__title">Profile Change Requests</h1>
+<p class="sv-dash__sub">Approved providers cannot edit their name, business name, phone number, address or base fee themselves. Review each change (old &rarr; new) and approve or reject the request.</p>
 
 <nav class="sv-tabs sv-tabs--inline" aria-label="Filter by request status">
     @foreach (var t in tabs)
@@ -46,7 +46,7 @@
             <thead>
                 <tr>
                     <th scope="col">Provider</th>
-                    <th scope="col">New name</th>
+                    <th scope="col">Requested changes</th>
                     <th scope="col">Reason</th>
                     <th scope="col">Status</th>
                     <th scope="col" class="sv-table__right">Actions</th>
@@ -58,8 +58,8 @@
                     <tr>
                         <td colspan="5" class="sv-table__empty">
                             @(Model.Status == NameChangeStatuses.Pending
-                                ? "No name change requests are waiting. New requests from providers will appear here."
-                                : "No name change requests match this filter.")
+                                ? "No profile change requests are waiting. New requests from providers will appear here."
+                                : "No profile change requests match this filter.")
                         </td>
                     </tr>
                 }
@@ -80,8 +80,32 @@
                             </div>
                         </td>
                         <td>
-                            <span class="sv-nc__new">@r.NewName</span>
-                            <span class="sv-nc__when">Sent @r.RequestedText</span>
+                            @* waiting: each changed field old -> new; answered: what the request asked for *@
+                            @if (r.Changes.Count == 0)
+                            {
+                                <span class="sv-nc__new">No difference from the saved profile any more</span>
+                            }
+                            else
+                            {
+                                <ul class="sv-nc__changes">
+                                    @foreach (var c in r.Changes)
+                                    {
+                                        <li>
+                                            <span class="sv-nc__field">@c.Label</span>
+                                            @if (c.Old is not null)
+                                            {
+                                                <span class="sv-nc__old">@c.Old</span> <span aria-hidden="true">&rarr;</span><span class="sv-sr-only">changes to</span>
+                                            }
+                                            <strong>@c.New</strong>
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                            @if (r.Warning is not null)
+                            {
+                                <span class="sv-nc__warn" role="note">@r.Warning</span>
+                            }
+                            <span class="sv-nc__when">Sent @r.RequestedText @(r.IsProfileRequest ? null : "· name-only request")</span>
                         </td>
                         <td class="sv-nc__reason">@r.Reason</td>
                         <td>
@@ -94,15 +118,16 @@
                         <td class="sv-table__right">
                             @if (r.CanDecide)
                             {
-                                @* approving copies the new name to the account; both answers are saved with an admin log entry *@
+                                @* approving copies every requested value to the account; both answers are saved with an admin log entry,
+                                   and the audit triggers write one System Logs line per changed field (old -> new) *@
                                 <form asp-controller="AdminNameChanges" asp-action="Decide" asp-route-requestId="@r.RequestId"
                                       method="post" class="sv-table__acts" data-sv-decision-form>
                                     <input type="hidden" name="ReturnStatus" value="@Model.Status" />
                                     <input type="hidden" name="ReturnPage" value="@Model.Page" />
                                     <button type="submit" name="Decision" value="Approve" class="sv-act sv-act--ok"
-                                            data-confirm="Change @(r.CurrentName)'s name to @(r.NewName)? Customers will see the new name.">Approve</button>
+                                            data-confirm="Approve @(r.CurrentName)'s request? @(string.Join(", ", r.Changes.Select(c => c.Label.ToLowerInvariant()))) will change, and customers will see the new details.">Approve</button>
                                     <button type="submit" name="Decision" value="Reject" class="sv-act sv-act--danger"
-                                            data-confirm="Reject @(r.CurrentName)'s request? Their name stays the same.">Reject</button>
+                                            data-confirm="Reject @(r.CurrentName)'s request? Their profile stays the same.">Reject</button>
                                 </form>
                             }
                             else

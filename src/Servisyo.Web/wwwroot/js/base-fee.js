@@ -1,5 +1,6 @@
 /* Base fee boxes (provider registration and Provider > My Profile): <input type="number" data-sv-basefee>.
-   A base fee must be at least 1 PHP and at most 100,000 PHP, so 0 and negative fees can never be sent.
+   A base fee must be at least 1 PHP and at most 100,000 PHP, so 0 and negative fees can never be sent. Since v2.16 the
+   box cannot even hold more than 100,000: typing past it is undone.
    The message appears under the box (the element named by aria-describedby). The server checks again
    (BaseFeeRules), because a request can skip this page. */
 (function () {
@@ -61,8 +62,20 @@
             if (!/^\d+(\.\d+)?$/.test(text)) e.preventDefault();
         });
 
-        // once a message is showing, update it while typing so it disappears as soon as the fee is fixed
+        // v2.16: the box never holds more than its max (100,000): a key or a paste that would go past it is undone and
+        // the "at most" message shows. Once a message is showing, it is updated while typing, so it disappears as soon as
+        // the fee is fixed.
+        var good = box.value;
+        box.addEventListener("focus", function () { good = box.value; });
         box.addEventListener("input", function () {
+            var raw = (box.value || "").trim();
+            var max = Number(box.getAttribute("max") || 100000);
+            if (raw !== "" && isFinite(Number(raw)) && Number(raw) > max) {
+                box.value = good;
+                show(box, msg(box, "max"));
+                return;
+            }
+            if (!(box.validity && box.validity.badInput)) good = box.value;
             if (box.getAttribute("aria-invalid") === "true") show(box, problemOf(box));
         });
         box.addEventListener("change", function () { show(box, problemOf(box)); });

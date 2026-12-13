@@ -95,7 +95,7 @@ public class MoneyColumnsTests
         Assert.Contains("ROLLBACK TRANSACTION", add);                                 // the live test keeps nothing
         Assert.Contains("m.is_schema_bound = 1", add);                                // CHECKs are not reported as blockers
         var deploy = File.ReadAllText(Path.Combine(root, "tools", "make-monster-deploy.ps1"));
-        Assert.Contains("$Latest = \"MoneyColumns\"", deploy);                        // v2.13 is the newest now
+        Assert.Matches(@"\$Latest = ""\w+""", deploy);   // the newest step itself: ProviderProfileRequestTests (v2.14)
         var check = File.ReadAllText(Path.Combine(root, "docs", "sql", "check-monster-before-deploy.sql"));
         Assert.Contains("MigrationId LIKE N'%[_]MoneyColumns'", check);
         Assert.Contains("m.is_schema_bound = 1", check);
@@ -193,21 +193,27 @@ public class MoneyColumnsTests
         Assert.Contains("DEALLOCATE modules;')", MoneyColumnsSql.RefreshModules);
     }
 
-    /// The design file (v2.13) has the five procedures exactly as the migration installs them (the migration only
-    /// wraps them in EXEC).
+    /// The design file has the five procedures exactly as the migrations install them (the migration only wraps them in
+    /// EXEC): the v2.13 text, or for usp_RegisterProvider the v2.14 text built on it (ProviderProfileSql), and for
+    /// usp_AddService the v2.16 text built on the v2.14 one (ServicePriceSql).
     [Fact]
     public void TheNewTexts_AreTheOnesInTheDesignFile()
     {
         var design = File.ReadAllText(Path.Combine(RepoRoot(), "docs", "sql", "DatabaseDesign-v2.sql")).Replace("\r\n", "\n");
+        var latest = new[] { ProviderProfileSql.RegisterProvider, ServicePriceSql.AddService,
+                             MoneyColumnsSql.CreateAll[2], MoneyColumnsSql.CreateAll[3], MoneyColumnsSql.CreateAll[4] };
+        Assert.Equal(MoneyColumnsSql.CreateAll[0], ProviderProfileSql.RestoreOld[0]);      // v2.14 starts from the v2.13 texts
+        Assert.Equal(MoneyColumnsSql.CreateAll[1], ProviderProfileSql.RestoreOld[1]);
         for (var i = 0; i < Procedures.Length; i++)
         {
             var start = design.IndexOf("CREATE OR ALTER PROCEDURE dbo." + Procedures[i] + "\n", StringComparison.Ordinal);
             Assert.True(start >= 0, Procedures[i]);
             var expected = design[start..GoAfter(design, start)].TrimEnd();
 
-            var now = MoneyColumnsSql.CreateAll[i].Replace("\r\n", "\n").Trim();
+            var now = latest[i].Replace("\r\n", "\n").Trim();
             now = now["EXEC(N'".Length..^"')".Length].Replace("''", "'").TrimEnd();
             Assert.Equal(expected, now);
+            Assert.Contains("(v2.13: peso amounts are MONEY)", now);
 
             var old = MoneyColumnsSql.RestoreOld[i].Replace("\r\n", "\n").Trim();
             old = old["EXEC(N'".Length..^"')".Length].Replace("''", "'").TrimEnd();
@@ -232,15 +238,15 @@ public class MoneyColumnsTests
         Assert.Empty(withDecimal);
     }
 
-    /// The design file is v2.13: the four columns are MONEY with their CHECKs (the same text as the EF model), PART 0
-    /// needs the MoneyColumns migration, and self-test 46 checks it on the real database.
+    /// The design file has v2.13: the four columns are MONEY with their CHECKs (the same text as the EF model), and
+    /// self-test 46 checks it on the real database.
     [Fact]
-    public void TheDesignFile_IsV213()
+    public void TheDesignFile_HasV213()
     {
         var design = File.ReadAllText(Path.Combine(RepoRoot(), "docs", "sql", "DatabaseDesign-v2.sql")).Replace("\r\n", "\n");
-        Assert.Contains("DATABASE DESIGN v2.13", design);                             // v2.13 is the newest now
+        Assert.Matches(@"DATABASE DESIGN v2\.\d+", design);   // the newest version itself: ProviderProfileRequestTests (v2.14)
         Assert.Contains("WHAT CHANGED IN v2.13 (EF migration \"MoneyColumns\")", design);
-        Assert.Contains("MigrationId LIKE N'%[_]MoneyColumns'", design);              // PART 0: the newest migration
+        Assert.Matches(@"MigrationId LIKE N'%\[_\]\w+'", design);   // PART 0: the newest migration itself: ProviderProfileRequestTests
         Assert.Contains("    BASE_FEE                     MONEY           NULL,", design);
         Assert.Contains("    PRICE                        MONEY           NOT NULL,", design);
         Assert.Contains("    TOTAL_FEE                    MONEY           NOT NULL,", design);

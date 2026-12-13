@@ -223,7 +223,8 @@ public class AuditStandardTests
         Assert.DoesNotContain("IX_SYSTEM_LOGS_ACTION_TYPE_USER_ROLE ON", design);
         Assert.DoesNotContain("payment chosen:", design);                           // the v2.3 payment trigger was replaced
         // v2.11 replaced trg_Bookings_Audit (BookingCompletionSql.BookingsAudit; CompletionProofTests checks it)
-        foreach (var sql in AuditStandardSql.Objects.Where(o => o != AuditStandardSql.BookingsAudit))
+        // and v2.15 trg_Users_Audit (AdminAccountsSql.UsersAudit; AdminAccountsTests checks it)
+        foreach (var sql in AuditStandardSql.Objects.Where(o => o != AuditStandardSql.BookingsAudit && o != AuditStandardSql.UsersAudit))
             Assert.Contains(sql.Replace("\r\n", "\n").Trim(), design);
         foreach (var name in AuditStandardSql.ObjectNames)
             Assert.Contains("N'" + name + "'", design);                             // PART 0 knows the names

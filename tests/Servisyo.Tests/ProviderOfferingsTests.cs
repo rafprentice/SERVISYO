@@ -286,6 +286,7 @@ public class ProviderOfferingsServiceTests
             ("CategoryId", f => f.CategoryId = off.CategoryId),          // disabled by an administrator
             ("Price", f => f.Price = null),
             ("Price", f => f.Price = -1m),
+            ("Price", f => f.Price = 0m),                                // database v2.14: more than 0
             ("Price", f => f.Price = ProviderOfferingsService.MaxPrice + 1m),
             ("Price", f => f.Price = 10.005m),
             ("DurationMinutes", f => f.DurationMinutes = null),
@@ -323,11 +324,12 @@ public class ProviderOfferingsServiceTests
         form.Price = ProviderOfferingsService.MaxPrice;
         Assert.True((await svc.AddAsync(me.UserId, form)).Added);
 
-        var free = ValidForm(cat.CategoryId);
-        free.ServiceName = "Free Estimate";
-        free.Description = null;
-        free.Price = 0m;
-        Assert.True((await svc.AddAsync(me.UserId, free)).Added);
+        // database v2.14: a provider without a base fee may start at one centavo (0 is refused)
+        var cheapest = ValidForm(cat.CategoryId);
+        cheapest.ServiceName = "Quick Estimate";
+        cheapest.Description = null;
+        cheapest.Price = 0.01m;
+        Assert.True((await svc.AddAsync(me.UserId, cheapest)).Added);
 
         Assert.Equal(2, await db.Services.CountAsync());
     }
@@ -350,6 +352,100 @@ public class ProviderOfferingsServiceTests
 
         Assert.True((await svc.AddAsync(other.UserId, ValidForm(cat.CategoryId))).Added);
         Assert.Equal(2, await db.Services.CountAsync());
+    }
+
+    // ----------------------------------------------------------------- database v2.14
+
+    [Fact]
+    public async Task Add_TheSameName_IsRefusedInTheSameCategory_WithTheV214Message_ButAllowedInAnother()
+    {
+        var (svc, db) = Create();
+        var cleaning = await AddCategoryAsync(db, "Cleaning");
+        var aircon = await AddCategoryAsync(db, "Aircon");
+        var me = await AddProviderAsync(db);
+        Assert.True((await svc.AddAsync(me.UserId, ValidForm(cleaning.CategoryId))).Added);
+
+        var again = ValidForm(cleaning.CategoryId);
+        again.ServiceName = "pipe   repair";
+        var refused = await svc.AddAsync(me.UserId, again);
+        Assert.False(refused.Added);
+        Assert.Equal(ServiceRules.DuplicateMessage, refused.FieldErrors["ServiceName"]);
+        Assert.Equal("You already have a service with this name under this category.", ServiceRules.DuplicateMessage);
+
+        Assert.True((await svc.AddAsync(me.UserId, ValidForm(aircon.CategoryId))).Added);     // another category: fine
+        Assert.Equal(2, await db.Services.CountAsync());
+    }
+
+    [Fact]
+    public async Task Add_SavesTheNameWithInnerSpacesCountedOnce()
+    {
+        var (svc, db) = Create();
+        var cat = await AddCategoryAsync(db);
+        var me = await AddProviderAsync(db);
+        var form = ValidForm(cat.CategoryId);
+        form.ServiceName = "  Aircon    Deep   Cleaning ";
+
+        Assert.True((await svc.AddAsync(me.UserId, form)).Added);
+        Assert.Equal("Aircon Deep Cleaning", (await db.Services.SingleAsync()).ServiceName);
+    }
+
+    private static async Task<Provider> WithBaseFeeAsync(ServisyoDbContext db, decimal? fee)
+    {
+        var me = await AddProviderAsync(db);
+        me.BaseFee = fee;
+        await db.SaveChangesAsync();
+        return me;
+    }
+
+    [Theory]
+    [InlineData(499.99, false)]
+    [InlineData(1, false)]
+    [InlineData(500, true)]                   // exactly the base fee is fine
+    [InlineData(500.01, true)]
+    public async Task Add_APriceBelowTheBaseFee_IsRefused(double price, bool added)
+    {
+        var (svc, db) = Create();
+        var cat = await AddCategoryAsync(db);
+        var me = await WithBaseFeeAsync(db, 500m);
+        var form = ValidForm(cat.CategoryId);
+        form.Price = (decimal)price;
+
+        var result = await svc.AddAsync(me.UserId, form);
+
+        Assert.Equal(added, result.Added);
+        if (!added) Assert.Equal("The price must be at least your base fee (₱500.00).", result.FieldErrors["Price"]);
+        Assert.Equal(added ? 1 : 0, await db.Services.CountAsync());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-500)]
+    public async Task Add_ZeroOrANegativePrice_IsRefused_EvenWithoutABaseFee(double price)
+    {
+        var (svc, db) = Create();
+        var cat = await AddCategoryAsync(db);
+        var me = await WithBaseFeeAsync(db, null);
+        var form = ValidForm(cat.CategoryId);
+        form.Price = (decimal)price;
+
+        var result = await svc.AddAsync(me.UserId, form);
+
+        Assert.False(result.Added);
+        Assert.Equal(ServiceRules.PriceNotPositive, result.FieldErrors["Price"]);
+        Assert.Empty(db.Services);
+    }
+
+    [Fact]
+    public async Task ThePage_KnowsTheLowestPrice()
+    {
+        var (svc, db) = Create();
+        var me = await WithBaseFeeAsync(db, 1500m);
+
+        var page = (await svc.GetAsync(me.UserId)).Page!;
+
+        Assert.Equal(1500m, page.MinPrice);
+        Assert.Equal("₱1,500.00", page.MinPriceText);
+        Assert.Equal("The price must be at least your base fee (₱1,500.00).", ServiceRules.BelowBaseFee(1500m));
     }
 
     [Fact]

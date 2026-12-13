@@ -25,6 +25,11 @@
     var eCatError = Model.EditErrorFor("CategoryId");
     var eDescError = Model.EditErrorFor("Description");
     var ePriceError = Model.EditErrorFor("Price");
+
+    // database v2.14: a price is more than 0 and at least the provider's base fee
+    var minPrice = Model.MinPrice?.ToString("0.##", inv) ?? "0.01";
+    var priceHint = Model.MinPriceText is { } m ? $"At least your base fee ({m}), up to ₱100,000." : "More than ₱0, up to ₱100,000.";
+    var maxPrice = ServiceRules.MaxPrice.ToString("0", inv);      // v2.16: 100000
 }
 
 <div class="sv-pagehead">
@@ -147,9 +152,11 @@ else
         <div class="sv-svcform__row">
             <div class="sv-fld">
                 <label for="sv-svc-price">Price (₱, informational) <span aria-hidden="true">*</span></label>
-                <input id="sv-svc-price" name="Price" type="number" inputmode="decimal" min="0" max="99999999.99" step="0.01" required
-                       value="@(form.Price?.ToString("0.##", inv))" placeholder="e.g. 800"
-                       aria-invalid="@(priceError is null ? null : "true")" />
+                <input id="sv-svc-price" name="Price" type="number" inputmode="decimal" min="@minPrice" max="@maxPrice" step="0.01" required
+                       value="@(form.Price?.ToString("0.##", inv))" placeholder="e.g. @(Model.MinPrice is decimal mp && mp > 800 ? mp.ToString("0.##", inv) : "800")"
+                       data-sv-price-cap="sv-svc-price-max" aria-describedby="sv-svc-price-hint" aria-invalid="@(priceError is null ? null : "true")" />
+                <p class="sv-fld__err" id="sv-svc-price-max" role="alert" data-sv-cap-note hidden>@ServiceRules.PriceTooHigh</p>
+                <p class="sv-fld__hint" id="sv-svc-price-hint">@priceHint</p>
                 @if (priceError is not null) { <p class="sv-fld__err" role="alert">@priceError</p> }
             </div>
             <div class="sv-fld">
@@ -222,8 +229,12 @@ else
 
         <div class="sv-fld">
             <label for="sv-edit-price">Price (₱) <span aria-hidden="true">*</span></label>
-            <input id="sv-edit-price" name="Price" type="number" inputmode="decimal" min="0" max="99999999.99" step="0.01" required
-                   value="@(edit.Price?.ToString("0.##", inv))" aria-invalid="@(ePriceError is null ? null : "true")" />
+            @* min is only "more than 0" here: a price saved before v2.14 below the base fee may stay; the server checks a NEW one *@
+            <input id="sv-edit-price" name="Price" type="number" inputmode="decimal" min="0.01" max="@maxPrice" step="0.01" required
+                   value="@(edit.Price?.ToString("0.##", inv))" data-sv-price-cap="sv-edit-price-max"
+                   aria-describedby="sv-edit-price-hint" aria-invalid="@(ePriceError is null ? null : "true")" />
+            <p class="sv-fld__err" id="sv-edit-price-max" role="alert" data-sv-cap-note hidden>@ServiceRules.PriceTooHigh</p>
+            <p class="sv-fld__hint" id="sv-edit-price-hint">@priceHint</p>
             @if (ePriceError is not null) { <p class="sv-fld__err" role="alert">@ePriceError</p> }
         </div>
 

@@ -1,0 +1,87 @@
+@using Servisyo.Web.ViewModels
+@model AdminRegistrationPageViewModel
+@{
+    ViewData["Title"] = "Register New Administrator";
+    Layout = "_PortalLayout";
+    ViewData["Shell"] = Model.Shell;
+    ViewData["ActiveNav"] = "users";
+}
+
+<p class="sv-eyebrow">Accounts</p>
+<h1 class="sv-dash__title">Register New Administrator</h1>
+<p class="sv-dash__sub">Only a signed-in administrator can add another administrator. The new administrator signs in with this email and password.</p>
+
+@* Database v2.15. The boxes behave like the customer and provider sign-up pages: jQuery unobtrusive validation shows a
+   problem in red once you leave a box, and takes it away again while you type the moment the text is right. The email
+   is also checked against the accounts that exist ([Remote] -> GET admin/users/email-available). The server checks
+   everything again (AdminAccountService). *@
+<section class="sv-panel sv-areg" aria-labelledby="areg-title">
+    <h2 id="areg-title" class="sv-areg__title">Administrator details</h2>
+
+    <form method="post" asp-controller="AdminUsers" asp-action="RegisterAdmin" class="sv-areg__form" novalidate>
+        <div asp-validation-summary="ModelOnly" class="sv-alert" role="alert"></div>
+
+        <div class="sv-field">
+            <label asp-for="Form.FullName" class="sv-label">Full Name <span class="sv-req">*</span></label>
+            <div class="sv-input">
+                <span class="sv-input__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0z"/></svg></span>
+                <input asp-for="Form.FullName" placeholder="Juan dela Cruz" autocomplete="off" maxlength="201" autofocus />
+            </div>
+            <span asp-validation-for="Form.FullName" class="sv-error"></span>
+        </div>
+
+        <div class="sv-field">
+            <label asp-for="Form.Email" class="sv-label">Email Address <span class="sv-req">*</span></label>
+            <div class="sv-input">
+                <span class="sv-input__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg></span>
+                <input asp-for="Form.Email" placeholder="admin@gmail.com" autocomplete="off" maxlength="256" />
+            </div>
+            <span asp-validation-for="Form.Email" class="sv-error"></span>
+        </div>
+
+        <div class="sv-field">
+            <label asp-for="Form.Password" class="sv-label">Password <span class="sv-req">*</span></label>
+            <div class="sv-input">
+                <span class="sv-input__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+                <input asp-for="Form.Password" placeholder="Min. 8 characters" autocomplete="new-password" />
+                <partial name="_PasswordToggle" model="@("Form_Password")" />
+            </div>
+            <span asp-validation-for="Form.Password" class="sv-error"></span>
+            <span class="sv-note">At least 8 characters with a letter and a number.</span>
+        </div>
+
+        <div class="sv-field">
+            <label asp-for="Form.ConfirmPassword" class="sv-label">Confirm Password <span class="sv-req">*</span></label>
+            <div class="sv-input">
+                <span class="sv-input__icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+                <input asp-for="Form.ConfirmPassword" placeholder="Re-enter password" autocomplete="new-password" />
+                <partial name="_PasswordToggle" model="@("Form_ConfirmPassword")" />
+            </div>
+            <span asp-validation-for="Form.ConfirmPassword" class="sv-error"></span>
+        </div>
+
+        <div class="sv-areg__buttons">
+            <a class="sv-btn sv-btn--outline sv-btn--sm" href="@Url.Action("Admins", "AdminUsers")">Cancel</a>
+            <button type="submit" class="sv-btn sv-btn--primary sv-btn--sm">Register Administrator</button>
+        </div>
+    </form>
+</section>
+
+@section Scripts {
+    @* the portal pages do not load jQuery; the validation scripts need it *@
+    <script src="~/lib/jquery/dist/jquery.min.js"></script>
+    <partial name="_ValidationScriptsPartial" />
+    <script>
+        // one click on "Register Administrator" only. Added after the page has loaded, so it runs AFTER jQuery validation,
+        // which stops a form with problems first (the server checks everything again).
+        window.addEventListener("load", function () {
+            var form = document.querySelector(".sv-areg__form");
+            if (!form) return;
+            form.addEventListener("submit", function (e) {
+                if (e.defaultPrevented) return;                 // a problem is showing: stay editable
+                if (form.getAttribute("data-busy")) { e.preventDefault(); return; }
+                form.setAttribute("data-busy", "1");
+            });
+        });
+    </script>
+}

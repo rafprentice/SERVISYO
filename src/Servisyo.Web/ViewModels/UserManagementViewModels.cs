@@ -76,6 +76,9 @@ public class UsersPageViewModel
     public int CountSuspended { get; set; }
     public int CountDeactivated { get; set; }
 
+    /// Database v2.15: the number on the "Admins" switch above the list.
+    public int CountAdmins { get; set; }
+
     public int TotalMatching { get; set; }
     public int Page { get; set; } = 1;
     public int PageCount { get; set; } = 1;

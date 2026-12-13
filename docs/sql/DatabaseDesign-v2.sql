@@ -1,6 +1,6 @@
 /* =====================================================================================================
    SERVISYO - Cebu-Based Service Provider Booking Platform            Group 3 | Microsoft SQL Server
-   DATABASE DESIGN v2.13  (improved version of DatabaseDesign.sql)
+   DATABASE DESIGN v2.16  (improved version of DatabaseDesign.sql)
 
    CONTENTS
      PART 0  Safety checks (run on the SERVISYO database, after "dotnet ef database update")
@@ -25,8 +25,13 @@
        four BOOKINGS columns (two calculated) and their CHECK (PART 1), usp_UpdateBookingStatus, usp_GetNotifications and
        usp_GetBookingsNeedingAttention v2.12 (PART 4), trg_Bookings_StatusFlow and trg_Bookings_Audit v2.12 (PART 5),
        "MoneyColumns" (v2.13) every peso amount as MONEY with its CHECK (PART 1) and the five procedures that keep a
-       peso amount (PART 4): the SAME SQL, so both ways give the same result. Running this whole file again is safe:
-       every object is CREATE OR ALTER, and PART 0 stops if a different object with the same name already exists.
+       peso amount (PART 4), "ProviderProfileRequests" (v2.14) four PROVIDER_NAME_CHANGE_REQUESTS columns with their
+       CHECK and the SERVICES UNIQUE index (PART 1) and usp_RegisterProvider, usp_AddService and usp_GetNotifications
+       v2.14 (PART 4), "AdminAccounts" (v2.15) the ADMIN_ACTIONS column TARGET_ADMIN_ID with its FOREIGN KEY, index and
+       the two CHECK rules (PART 1) and trg_Users_Audit v2.15 (PART 5), "ServicePriceLimit" (v2.16) usp_AddService v2.16
+       (PART 4): the SAME SQL, so both ways give the same result.
+       Running this whole file again is safe: every object is CREATE OR ALTER, and PART 0 stops if a different object
+       with the same name already exists.
      - PART 1 is not executed (the tables already exist and belong to the EF migrations); it is here so the
        complete design is in one place for the documentation and the ERD.
      - Open in SSMS, connect to (localdb)\MSSQLLocalDB, choose the SERVISYO database, press Execute (F5).
@@ -251,6 +256,71 @@
        fn_DayOfWeek.
      - Self-test 46: the columns are MONEY, a 4-decimal amount is refused (547), 850.505 is kept as 850.51, a booking
        of 650.00 + 850.51 totals 1,500.51, and a base fee of 1500.555 is kept as 1500.56.
+
+   WHAT CHANGED IN v2.14 (EF migration "ProviderProfileRequests") - four provider improvements
+     - Registration: the middle name is optional for providers too (usp_RegisterProvider no longer throws "Please enter
+       your middle name."; a middle name that is given has at least 2 characters and no numbers). A base fee is from
+       1 to 100,000 PHP, the same as the website (the procedure allowed 0 to 1,000,000): 0 and negative fees are refused.
+     - Add New Service: one provider cannot have two services with the same name in the SAME category; the same name in
+       another category is fine. UNIQUE index UX_SERVICES_PROVIDER_CATEGORY_NAME (PROVIDER_ID, CATEGORY_ID, SERVICE_NAME);
+       the database's case-insensitive collation makes "Aircon Cleaning" and "aircon cleaning" the same name. The index
+       also serves the PROVIDER_ID foreign key, so IX_SERVICES_PROVIDER_ID was dropped. usp_AddService checks it first
+       ("You already have a service with this name under this category.", 50126) and counts inner spaces once.
+     - A price is more than 0 and at least the provider's base fee (BASE_FEE 500 -> services from PHP 500): usp_AddService
+       refuses a lower one with 50124 "The price must be at least your base fee (PHP 500.00)" (with the peso sign).
+       Prices saved before v2.14 stay as they are; the website checks a price against the base fee only when it is
+       changed. CK_SERVICES_PRICE stays ">= 0", so older rows stay valid; the website and the procedure refuse 0.
+     - Request Name Change became Request PROFILE Change: PROVIDER_NAME_CHANGE_REQUESTS also keeps the requested
+       BUSINESS_NAME NVARCHAR(155), PHONE_NUMBER NVARCHAR(11), ADDRESS NVARCHAR(255) and BASE_FEE MONEY. Only the NEW
+       values are stored; the current ones stay in USERS / SERVICE_PROVIDERS (one fact, one place). CHECK
+       CK_PROVIDER_NAME_CHANGE_REQUESTS_PROFILE: all four filled (a profile change request; base fee 1 to 100,000,
+       centavos only) or all four empty (a name-only request sent before v2.14).
+     - The administrator sees each changed field as old -> new (worked out from the saved profile while the request
+       waits: nothing copied, rule 2) and a warning when a higher base fee leaves active services below it. Approving
+       copies every value; trg_Users_Audit (names, phone) and trg_Providers_Audit (business name, address, base fee)
+       write one SYSTEM_LOGS line per changed field. The ADMIN_ACTIONS reason lists each field, old to new.
+     - usp_GetNotifications v2.14: "... asks to change their profile details. Open Profile Changes ..." and "Your profile
+       change request was approved. Your profile now shows the new details." (a name-only request keeps its texts).
+     - The provider's My Profile has Change Password (the current password is checked; 8+ characters with a letter and
+       a number). No database change: trg_Users_Audit writes "... updated User #N: password changed." (never the password).
+     - Self-tests 47 - 51.
+
+   WHAT CHANGED IN v2.15 (EF migration "AdminAccounts") - administrators register administrators; monthly PDF reports
+     - Admin > Users > "+ Register Admin": only a signed-in administrator can create another administrator (the public
+       sign-up still makes only customers and service providers). Full name (letters and spaces, first and last name),
+       email (unique: "This email address is already registered."), password (8+ characters with a letter and a number)
+       and confirmation. The password is hashed by the app (never stored as typed); ROLE Administrator, ACCOUNT_STATUS
+       Active, CREATED_AT and LAST_ACTIVITY_AT now (UTC). No new table: an administrator is a USERS row (one fact, one place).
+     - trg_Users_Audit v2.15: when the signed-in user (SESSION_CONTEXT servisyo_user_id / servisyo_user_role) is an
+       administrator and the new account is an administrator, the INSERT line reads
+       "Admin {name} registered a new Admin account: {new name} ({new email})." Every other new account keeps the v2.10
+       line "... created User #N: {role} account {email}." The audit trigger stays the ONE place that writes this line.
+     - Admin > Users > Admins lists the administrators. An administrator can suspend, reactivate or deactivate ANOTHER
+       administrator (never their own account: the buttons on their own row are disabled and the app refuses it).
+       ADMIN_ACTIONS keeps these decisions with TARGET_TYPE 'ADMIN' and the new column TARGET_ADMIN_ID INT NULL
+       -> USERS(USER_ID) (FOREIGN KEY FK_ADMIN_ACTIONS_USERS_TARGET_ADMIN_ID, never cascades; index
+       IX_ADMIN_ACTIONS_TARGET_ADMIN_ID). CK_ADMIN_ACTIONS_TARGET_TYPE allows 'ADMIN'; CK_ADMIN_ACTIONS_TARGET still
+       says exactly one target column is filled, the one TARGET_TYPE names. The app writes an ADMIN row only for a
+       USERS row whose ROLE is Administrator. Undoing the migration is refused while ADMIN rows exist (50199).
+     - Export PDF Report (Admin Dashboard): three report types, Dashboard (4 KPI cards, top 5 categories, last 6 months),
+       Summary (financial summary, bookings by status with total and completion rate, customers and providers) and
+       Details (every booking of the month with payment, amount and the 10% platform fee of a paid booking, and every
+       account registered that month). The months go back to January 2026 (or the first record). No database change:
+       all figures are calculated from BOOKINGS, PAYMENTS_DTL, USERS and the other tables when the report is opened.
+     - Self-tests 52 - 53.
+
+   WHAT CHANGED IN v2.16 (EF migration "ServicePriceLimit") - a service price is at most 100,000 PHP
+     - usp_AddService v2.16: a price is more than 0, at least the provider's base fee (v2.14) and at most 100,000
+       (was 99,999,999.99), the same as the highest base fee and the same as the website's Add New Service and Edit
+       Service ("The price can be at most PHP 100,000.00."). The procedure says "Enter a price more than 0, up to 100,000."
+       (50124). No table or column changes: EF's migration is empty and only re-creates the procedure. CK_SERVICES_PRICE
+       is not changed, so a price saved earlier above 100,000 stays valid until it is changed (like v2.14 kept older
+       prices below the base fee).
+     - No database change for the rest of v2.16: the monthly report has a fourth type, All (Dashboard + Summary +
+       Details in one document), and an administrator's full name may have a middle initial ("Ricardo M. Balsanilya"),
+       which is saved in USERS.MIDDLE_NAME as "M." (one fact, one place); the base fee and price boxes on the website
+       cannot hold more than 100,000.
+     - Self-tests 54 - 55.
    ===================================================================================================== */
 
 SET ANSI_NULLS ON;
@@ -270,10 +340,11 @@ END
 GO
 -- the app must already know about the new triggers (HasTrigger in ServisyoDbContext.cs), and this file reads the tables
 -- and columns of the "DayOffRequests" (v2.7), "NameChangeRequests" (v2.8), "InactiveAccounts" (v2.9),
--- "BookingCompletionProof" (v2.11), "StartWindow" (v2.12) and "MoneyColumns" (v2.13) migrations and needs the
--- SYSTEM_LOGS CHECK of "AuditStandard" (v2.10), so the EF migrations come first
+-- "BookingCompletionProof" (v2.11), "StartWindow" (v2.12), "MoneyColumns" (v2.13), "ProviderProfileRequests" (v2.14),
+-- "AdminAccounts" (v2.15) and "ServicePriceLimit" (v2.16) migrations and needs the SYSTEM_LOGS CHECK of "AuditStandard"
+-- (v2.10), so the EF migrations come first
 IF OBJECT_ID(N'dbo.__EFMigrationsHistory') IS NOT NULL
-   AND NOT EXISTS (SELECT 1 FROM dbo.__EFMigrationsHistory WHERE MigrationId LIKE N'%[_]MoneyColumns')
+   AND NOT EXISTS (SELECT 1 FROM dbo.__EFMigrationsHistory WHERE MigrationId LIKE N'%[_]ServicePriceLimit')
 BEGIN
     RAISERROR(N'Stopped: run "dotnet ef database update --project src\Servisyo.Web" first (it installs these same objects). Then run this file again for the self-test. Nothing was changed.', 16, 1);
     SET NOEXEC ON;
@@ -410,12 +481,17 @@ CREATE INDEX IX_PROVIDER_DAY_OFF_REQUESTS_PROVIDER_ID_STATUS ON PROVIDER_DAY_OFF
 -- (its FOREIGN KEY to ADMIN_ACTIONS is added after ADMIN_ACTIONS, below)
 
 -- v2.8: an approved provider's request to change the name on their account (only the NEW name; the current one is in USERS)
+-- v2.14: a PROFILE change request - also the new business name, phone number, address and base fee
 CREATE TABLE PROVIDER_NAME_CHANGE_REQUESTS (
     REQUEST_ID                   INT             IDENTITY(1,1) NOT NULL,
+    ADDRESS                      NVARCHAR(255)   NULL,              -- v2.14: the requested business address
+    BASE_FEE                     MONEY           NULL,              -- v2.14: the requested base fee
+    BUSINESS_NAME                NVARCHAR(155)   NULL,              -- v2.14: the requested business name (NULL: a name-only request)
     DECIDED_BY_ACTION_ID         INT             NULL,              -- the administrator's answer (NULL while Pending)
     FIRST_NAME                   NVARCHAR(100)   NOT NULL,          -- the requested name
     LAST_NAME                    NVARCHAR(100)   NOT NULL,
     MIDDLE_NAME                  NVARCHAR(100)   NULL,
+    PHONE_NUMBER                 NVARCHAR(11)    NULL,              -- v2.14: the requested mobile number, 09XXXXXXXXX
     PROVIDER_ID                  INT             NOT NULL,
     REASON                       NVARCHAR(255)   NOT NULL,
     REQUESTED_AT                 DATETIME2       NOT NULL DEFAULT SYSUTCDATETIME(),
@@ -423,7 +499,9 @@ CREATE TABLE PROVIDER_NAME_CHANGE_REQUESTS (
     CONSTRAINT PK_PROVIDER_NAME_CHANGE_REQUESTS PRIMARY KEY (REQUEST_ID),
     CONSTRAINT FK_PROVIDER_NAME_CHANGE_REQUESTS_SERVICE_PROVIDERS_PROVIDER_ID FOREIGN KEY (PROVIDER_ID) REFERENCES SERVICE_PROVIDERS(PROVIDER_ID),
     CONSTRAINT CK_PROVIDER_NAME_CHANGE_REQUESTS_STATUS CHECK ([STATUS] IN ('Pending','Approved','Rejected')),
-    CONSTRAINT CK_PROVIDER_NAME_CHANGE_REQUESTS_DECISION CHECK (([STATUS] = 'Pending' AND [DECIDED_BY_ACTION_ID] IS NULL) OR ([STATUS] <> 'Pending' AND [DECIDED_BY_ACTION_ID] IS NOT NULL))
+    CONSTRAINT CK_PROVIDER_NAME_CHANGE_REQUESTS_DECISION CHECK (([STATUS] = 'Pending' AND [DECIDED_BY_ACTION_ID] IS NULL) OR ([STATUS] <> 'Pending' AND [DECIDED_BY_ACTION_ID] IS NOT NULL)),
+    -- v2.14: the four business details all together (a profile change request) or none (a name-only request)
+    CONSTRAINT CK_PROVIDER_NAME_CHANGE_REQUESTS_PROFILE CHECK (([BUSINESS_NAME] IS NULL AND [PHONE_NUMBER] IS NULL AND [ADDRESS] IS NULL AND [BASE_FEE] IS NULL) OR ([BUSINESS_NAME] IS NOT NULL AND [PHONE_NUMBER] IS NOT NULL AND [ADDRESS] IS NOT NULL AND [BASE_FEE] IS NOT NULL AND [BASE_FEE] >= 1 AND [BASE_FEE] <= 100000 AND [BASE_FEE] = ROUND([BASE_FEE], 2)))
 );
 CREATE UNIQUE INDEX IX_PROVIDER_NAME_CHANGE_REQUESTS_DECIDED_BY_ACTION_ID ON PROVIDER_NAME_CHANGE_REQUESTS (DECIDED_BY_ACTION_ID) WHERE [DECIDED_BY_ACTION_ID] IS NOT NULL;
 CREATE INDEX IX_PROVIDER_NAME_CHANGE_REQUESTS_PROVIDER_ID_STATUS ON PROVIDER_NAME_CHANGE_REQUESTS (PROVIDER_ID, STATUS);
@@ -487,7 +565,9 @@ CREATE TABLE SERVICES (
     CONSTRAINT CK_SERVICES_PRICE CHECK ([PRICE] >= 0 AND [PRICE] = ROUND([PRICE], 2))   -- v2.13: centavos only
 );
 CREATE INDEX IX_SERVICES_CATEGORY_ID ON SERVICES (CATEGORY_ID);
-CREATE INDEX IX_SERVICES_PROVIDER_ID ON SERVICES (PROVIDER_ID);
+-- v2.14: one name per provider per category (case-insensitive); it also serves the PROVIDER_ID foreign key, so the old
+-- IX_SERVICES_PROVIDER_ID (PROVIDER_ID) was dropped
+CREATE UNIQUE INDEX UX_SERVICES_PROVIDER_CATEGORY_NAME ON SERVICES (PROVIDER_ID, CATEGORY_ID, SERVICE_NAME);
 -- triggers on SERVICES: trg_Services_Audit
 
 CREATE TABLE BOOKINGS (
@@ -605,6 +685,7 @@ CREATE TABLE ADMIN_ACTIONS (
     ADMIN_USER_ID                INT             NOT NULL,
     CREATED_AT                   DATETIME2       NOT NULL DEFAULT SYSUTCDATETIME(),
     REASON                       NVARCHAR(255)   NULL,
+    TARGET_ADMIN_ID              INT             NULL,      -- v2.15: an administrator account (USERS, ROLE Administrator)
     TARGET_CATEGORY_ID           INT             NULL,      -- v2.2: one FOREIGN KEY column per kind of target
     TARGET_CUSTOMER_ID           INT             NULL,
     TARGET_PROVIDER_ID           INT             NULL,
@@ -616,11 +697,13 @@ CREATE TABLE ADMIN_ACTIONS (
     CONSTRAINT FK_ADMIN_ACTIONS_SERVICE_PROVIDERS_TARGET_PROVIDER_ID FOREIGN KEY (TARGET_PROVIDER_ID) REFERENCES SERVICE_PROVIDERS(PROVIDER_ID),
     CONSTRAINT FK_ADMIN_ACTIONS_REVIEWS_TARGET_REVIEW_ID FOREIGN KEY (TARGET_REVIEW_ID) REFERENCES REVIEWS(REVIEW_ID),
     CONSTRAINT FK_ADMIN_ACTIONS_SERVICE_CATEGORIES_TARGET_CATEGORY_ID FOREIGN KEY (TARGET_CATEGORY_ID) REFERENCES SERVICE_CATEGORIES(CATEGORY_ID),
-    CONSTRAINT CK_ADMIN_ACTIONS_TARGET_TYPE CHECK ([TARGET_TYPE] IN ('CUSTOMER','SERVICE_PROVIDER','REVIEW','CATEGORY')),
+    CONSTRAINT FK_ADMIN_ACTIONS_USERS_TARGET_ADMIN_ID FOREIGN KEY (TARGET_ADMIN_ID) REFERENCES USERS(USER_ID),     -- v2.15
+    CONSTRAINT CK_ADMIN_ACTIONS_TARGET_TYPE CHECK ([TARGET_TYPE] IN ('CUSTOMER','SERVICE_PROVIDER','REVIEW','CATEGORY','ADMIN')),     -- v2.15: + ADMIN
     -- exactly one target column is filled, and it is the one TARGET_TYPE names
-    CONSTRAINT CK_ADMIN_ACTIONS_TARGET CHECK (([TARGET_TYPE] = 'CUSTOMER' AND [TARGET_CUSTOMER_ID] IS NOT NULL AND [TARGET_PROVIDER_ID] IS NULL AND [TARGET_REVIEW_ID] IS NULL AND [TARGET_CATEGORY_ID] IS NULL) OR ([TARGET_TYPE] = 'SERVICE_PROVIDER' AND [TARGET_CUSTOMER_ID] IS NULL AND [TARGET_PROVIDER_ID] IS NOT NULL AND [TARGET_REVIEW_ID] IS NULL AND [TARGET_CATEGORY_ID] IS NULL) OR ([TARGET_TYPE] = 'REVIEW' AND [TARGET_CUSTOMER_ID] IS NULL AND [TARGET_PROVIDER_ID] IS NULL AND [TARGET_REVIEW_ID] IS NOT NULL AND [TARGET_CATEGORY_ID] IS NULL) OR ([TARGET_TYPE] = 'CATEGORY' AND [TARGET_CUSTOMER_ID] IS NULL AND [TARGET_PROVIDER_ID] IS NULL AND [TARGET_REVIEW_ID] IS NULL AND [TARGET_CATEGORY_ID] IS NOT NULL))
+    CONSTRAINT CK_ADMIN_ACTIONS_TARGET CHECK (([TARGET_TYPE] = 'CUSTOMER' AND [TARGET_CUSTOMER_ID] IS NOT NULL AND [TARGET_PROVIDER_ID] IS NULL AND [TARGET_REVIEW_ID] IS NULL AND [TARGET_CATEGORY_ID] IS NULL AND [TARGET_ADMIN_ID] IS NULL) OR ([TARGET_TYPE] = 'SERVICE_PROVIDER' AND [TARGET_CUSTOMER_ID] IS NULL AND [TARGET_PROVIDER_ID] IS NOT NULL AND [TARGET_REVIEW_ID] IS NULL AND [TARGET_CATEGORY_ID] IS NULL AND [TARGET_ADMIN_ID] IS NULL) OR ([TARGET_TYPE] = 'REVIEW' AND [TARGET_CUSTOMER_ID] IS NULL AND [TARGET_PROVIDER_ID] IS NULL AND [TARGET_REVIEW_ID] IS NOT NULL AND [TARGET_CATEGORY_ID] IS NULL AND [TARGET_ADMIN_ID] IS NULL) OR ([TARGET_TYPE] = 'CATEGORY' AND [TARGET_CUSTOMER_ID] IS NULL AND [TARGET_PROVIDER_ID] IS NULL AND [TARGET_REVIEW_ID] IS NULL AND [TARGET_CATEGORY_ID] IS NOT NULL AND [TARGET_ADMIN_ID] IS NULL) OR ([TARGET_TYPE] = 'ADMIN' AND [TARGET_CUSTOMER_ID] IS NULL AND [TARGET_PROVIDER_ID] IS NULL AND [TARGET_REVIEW_ID] IS NULL AND [TARGET_CATEGORY_ID] IS NULL AND [TARGET_ADMIN_ID] IS NOT NULL))
 );
 CREATE INDEX IX_ADMIN_ACTIONS_ADMIN_USER_ID ON ADMIN_ACTIONS (ADMIN_USER_ID);
+CREATE INDEX IX_ADMIN_ACTIONS_TARGET_ADMIN_ID ON ADMIN_ACTIONS (TARGET_ADMIN_ID);     -- v2.15
 CREATE INDEX IX_ADMIN_ACTIONS_TARGET_CATEGORY_ID ON ADMIN_ACTIONS (TARGET_CATEGORY_ID);
 CREATE INDEX IX_ADMIN_ACTIONS_TARGET_CUSTOMER_ID ON ADMIN_ACTIONS (TARGET_CUSTOMER_ID);
 CREATE INDEX IX_ADMIN_ACTIONS_TARGET_PROVIDER_ID ON ADMIN_ACTIONS (TARGET_PROVIDER_ID);
@@ -1035,7 +1118,7 @@ CREATE OR ALTER PROCEDURE dbo.usp_RegisterProvider
     @NewProviderId INT = NULL OUTPUT
 AS
 BEGIN
-    /* SERVISYO-DB-V2 (v2.13: peso amounts are MONEY) (v2.6: at most 20 jobs a day)
+    /* SERVISYO-DB-V2 (v2.14: optional middle name, base fee 1 to 100,000) (v2.13: peso amounts are MONEY) (v2.6: at most 20 jobs a day)
        Service-provider sign-up in ONE call: USERS + SERVICE_PROVIDERS (APPROVAL_STATUS = Pending until an
        administrator decides), all or nothing. The administrators' bell shows it (usp_GetNotifications).
        Used by the website (AuthService.RegisterProviderAsync). */
@@ -1056,7 +1139,7 @@ BEGIN
     SET @Address      = NULLIF(LTRIM(RTRIM(@Address)), N'');
 
     IF @FirstName IS NULL OR @LastName IS NULL THROW 50102, N'Please enter your first and last name.', 1;
-    IF @MiddleName IS NULL THROW 50102, N'Please enter your middle name.', 1;
+    IF LEN(@MiddleName) < 2 THROW 50102, N'Middle name must be at least 2 characters.', 1;   -- v2.14: optional; when given, 2 or more letters
     IF LEN(@FirstName) > 100 OR LEN(@LastName) > 100 OR LEN(@MiddleName) > 100 THROW 50102, N'Names can be at most 100 characters.', 1;
     IF @FirstName LIKE N'%[0-9]%' OR @LastName LIKE N'%[0-9]%' OR @MiddleName LIKE N'%[0-9]%' THROW 50102, N'Please enter a valid name containing letters only.', 1;
     IF @Email IS NULL OR LEN(@Email) > 256 OR @Email NOT LIKE N'_%@_%._%' OR @Email LIKE N'%@%@%' THROW 50103, N'Please enter a valid email address.', 1;
@@ -1077,7 +1160,7 @@ BEGIN
     IF @Address NOT LIKE N'%[a-z]%' THROW 50106, N'Please enter a real address (it cannot be numbers only).', 1;
     SET @BaseFee = ROUND(@BaseFee, 2);   -- v2.13: MONEY keeps 4 decimals, a peso amount has 2
     IF @BaseFee IS NULL THROW 50109, N'Please enter your base fee.', 1;
-    IF @BaseFee < 0 OR @BaseFee > 1000000 THROW 50109, N'Enter a base fee from 0 to 1,000,000.', 1;
+    IF @BaseFee < 1 OR @BaseFee > 100000 THROW 50109, N'Enter a base fee from 1 to 100,000.', 1;   -- v2.14: more than 0, as on the website
     IF @MinNoticeDays IS NULL OR @MinNoticeDays < 0 OR @MinNoticeDays > 30 THROW 50110, N'Enter a whole number of notice days from 0 to 30.', 1;
     IF @MaxJobsPerDay IS NULL OR @MaxJobsPerDay < 1 OR @MaxJobsPerDay > 20 THROW 50110, N'Enter a whole number of jobs per day from 1 to 20.', 1;
 
@@ -1335,7 +1418,7 @@ BEGIN
 END
 GO
 
--- usp_AddService
+-- usp_AddService (v2.14; v2.16: price at most 100,000)
 CREATE OR ALTER PROCEDURE dbo.usp_AddService
     @ProviderUserId  INT,
     @CategoryId      INT,
@@ -1346,15 +1429,17 @@ CREATE OR ALTER PROCEDURE dbo.usp_AddService
     @NewServiceId    INT = NULL OUTPUT
 AS
 BEGIN
-    /* SERVISYO-DB-V2 (v2.13: peso amounts are MONEY)
+    /* SERVISYO-DB-V2 (v2.16: price at most 100,000) (v2.14: one name per category, price at least the base fee) (v2.13: peso amounts are MONEY)
        An Active, Approved provider (found from their USER_ID, never from a provider id typed by someone else)
        adds a service in an active category, and is linked to that category if not yet (PROVIDER_CATEGORIES).
-       Same rules as the website: name 1-100 characters and not used twice by the same provider, price 0 or more
+       Same rules as the website: name 1-100 characters and not used twice by the same provider in the same category
+       (v2.14), price more than 0 and at least the provider's base fee (v2.14), at most 100,000 (v2.16),
        with at most 2 decimals, duration one of 30, 60, 90, 120, 180, 240, 300, 360, 480 minutes. */
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
     SET @ServiceName = NULLIF(LTRIM(RTRIM(@ServiceName)), N'');
+    WHILE CHARINDEX(N'  ', @ServiceName) > 0 SET @ServiceName = REPLACE(@ServiceName, N'  ', N' ');   -- v2.14: inner spaces count once
     SET @Description = NULLIF(LTRIM(RTRIM(@Description)), N'');
 
     DECLARE @ProviderId INT = (SELECT p.PROVIDER_ID
@@ -1366,6 +1451,7 @@ BEGIN
                                  AND p.APPROVAL_STATUS = N'Approved');
     IF @ProviderId IS NULL
         THROW 50121, N'Only an active, approved service provider can add services.', 1;
+    DECLARE @BaseFee MONEY = (SELECT BASE_FEE FROM dbo.SERVICE_PROVIDERS WHERE PROVIDER_ID = @ProviderId);   -- v2.14: the lowest price
 
     IF @ServiceName IS NULL THROW 50122, N'Enter a service name.', 1;
     IF LEN(@ServiceName) > 100 THROW 50122, N'The service name can be at most 100 characters.', 1;
@@ -1373,8 +1459,13 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM dbo.SERVICE_CATEGORIES WHERE CATEGORY_ID = @CategoryId AND IS_ACTIVE = 1)
         THROW 50123, N'That category does not exist or is not active.', 1;
     SET @Price = ROUND(@Price, 2);   -- v2.13: MONEY keeps 4 decimals, a peso amount has 2
-    IF @Price IS NULL OR @Price < 0 OR @Price > 99999999.99
-        THROW 50124, N'Enter a price from 0 to 99,999,999.99.', 1;
+    IF @Price IS NULL OR @Price <= 0 OR @Price > 100000   -- v2.14: more than 0 (0 was allowed before); v2.16: at most 100,000
+        THROW 50124, N'Enter a price more than 0, up to 100,000.', 1;
+    IF @Price < ISNULL(@BaseFee, 0)   -- v2.14: never below the provider's base fee
+    BEGIN
+        DECLARE @PriceMessage NVARCHAR(200) = CONCAT(N'The price must be at least your base fee (', NCHAR(8369), CONVERT(NVARCHAR(30), @BaseFee, 1), N').');
+        THROW 50124, @PriceMessage, 1;
+    END
     IF @DurationMinutes IS NULL OR @DurationMinutes NOT IN (30, 60, 90, 120, 180, 240, 300, 360, 480)
         THROW 50125, N'Choose a duration of 30, 60, 90, 120, 180, 240, 300, 360 or 480 minutes.', 1;
 
@@ -1383,8 +1474,9 @@ BEGIN
         IF @tc = 0 BEGIN TRANSACTION;
 
         IF EXISTS (SELECT 1 FROM dbo.SERVICES WITH (UPDLOCK, HOLDLOCK)
-                   WHERE PROVIDER_ID = @ProviderId AND LOWER(SERVICE_NAME) = LOWER(@ServiceName))
-            THROW 50126, N'You already have a service with this name.', 1;
+                   WHERE PROVIDER_ID = @ProviderId AND CATEGORY_ID = @CategoryId   -- v2.14: one name per category
+                     AND LOWER(SERVICE_NAME) = LOWER(@ServiceName))
+            THROW 50126, N'You already have a service with this name under this category.', 1;
 
         INSERT INTO dbo.SERVICES (PROVIDER_ID, CATEGORY_ID, SERVICE_NAME, DESCRIPTION, PRICE, DURATION_MINUTES, IS_ACTIVE)
         VALUES (@ProviderId, @CategoryId, @ServiceName, @Description, @Price, @DurationMinutes, 1);
@@ -2191,7 +2283,7 @@ CREATE OR ALTER PROCEDURE dbo.usp_GetNotifications
     @Top    INT = 25
 AS
 BEGIN
-    /* SERVISYO-DB-V2  (v2.3: replaces the NOTIFICATIONS table - nothing is stored, so nothing piles up)
+    /* SERVISYO-DB-V2  (v2.14: profile change requests) (v2.3: replaces the NOTIFICATIONS table - nothing is stored, so nothing piles up)
        The bell of ONE user, worked out from the data itself, newest first, at most 25 rows:
          customer      - the provider's answer and the job's progress ("Your booking #N is now ..."), a booking
                          cancelled because its provider was suspended or deactivated, and cash the provider
@@ -2340,11 +2432,15 @@ BEGIN
         WHERE @Role = N'Service Provider' AND a.TARGET_PROVIDER_ID = @ProviderId
           AND a.ACTION_TYPE IN (N'Day Off Approved', N'Day Off Rejected', N'Extra Day Off Approved')
         UNION ALL
-        -- provider: the answer to a name change request (v2.8)
+        -- provider: the answer to a name change request (v2.8); a profile change request (v2.14)
         SELECT CONCAT(N'N', n.REQUEST_ID), 1, N'name-change',
                CASE n.STATUS
-                    WHEN N'Approved' THEN CONCAT(N'Your name change request was approved. Your name is now ', CONCAT(n.FIRST_NAME, CASE WHEN n.MIDDLE_NAME IS NULL THEN N'' ELSE N' ' + n.MIDDLE_NAME END, N' ', n.LAST_NAME), N'.')
-                    ELSE CONCAT(N'Your name change request (to ', CONCAT(n.FIRST_NAME, CASE WHEN n.MIDDLE_NAME IS NULL THEN N'' ELSE N' ' + n.MIDDLE_NAME END, N' ', n.LAST_NAME), N') was not approved, so your name stays the same.')
+                    WHEN N'Approved' THEN CASE WHEN n.BUSINESS_NAME IS NULL   -- a name-only request (before v2.14)
+                         THEN CONCAT(N'Your name change request was approved. Your name is now ', CONCAT(n.FIRST_NAME, CASE WHEN n.MIDDLE_NAME IS NULL THEN N'' ELSE N' ' + n.MIDDLE_NAME END, N' ', n.LAST_NAME), N'.')
+                         ELSE N'Your profile change request was approved. Your profile now shows the new details.' END
+                    ELSE CASE WHEN n.BUSINESS_NAME IS NULL
+                         THEN CONCAT(N'Your name change request (to ', CONCAT(n.FIRST_NAME, CASE WHEN n.MIDDLE_NAME IS NULL THEN N'' ELSE N' ' + n.MIDDLE_NAME END, N' ', n.LAST_NAME), N') was not approved, so your name stays the same.')
+                         ELSE N'Your profile change request was not approved, so your profile stays the same.' END
                END,
                a.CREATED_AT, NULL
         FROM dbo.PROVIDER_NAME_CHANGE_REQUESTS n
@@ -2381,10 +2477,12 @@ BEGIN
                      FROM dbo.PROVIDER_UNAVAILABLE_DATES u WHERE u.REQUEST_ID = r.REQUEST_ID) d
         WHERE @Role = N'Administrator' AND r.STATUS = N'Pending'
         UNION ALL
-        -- administrator: every name change request that is still Pending (v2.8)
+        -- administrator: every name change request that is still Pending (v2.8); a profile change request (v2.14)
         SELECT CONCAT(N'M', n.REQUEST_ID), 1, N'name-change-new',
-               CONCAT(pu.FIRST_NAME, N' ', pu.LAST_NAME, N' (', sp.BUSINESS_NAME, N') asks to change their name to ',
-                      CONCAT(n.FIRST_NAME, CASE WHEN n.MIDDLE_NAME IS NULL THEN N'' ELSE N' ' + n.MIDDLE_NAME END, N' ', n.LAST_NAME), N'. Open Name Changes to approve or reject it.'),
+               CASE WHEN n.BUSINESS_NAME IS NOT NULL
+                    THEN CONCAT(pu.FIRST_NAME, N' ', pu.LAST_NAME, N' (', sp.BUSINESS_NAME, N') asks to change their profile details. Open Profile Changes to approve or reject it.')
+                    ELSE CONCAT(pu.FIRST_NAME, N' ', pu.LAST_NAME, N' (', sp.BUSINESS_NAME, N') asks to change their name to ',
+                      CONCAT(n.FIRST_NAME, CASE WHEN n.MIDDLE_NAME IS NULL THEN N'' ELSE N' ' + n.MIDDLE_NAME END, N' ', n.LAST_NAME), N'. Open Profile Changes to approve or reject it.') END,
                n.REQUESTED_AT, NULL
         FROM dbo.PROVIDER_NAME_CHANGE_REQUESTS n
         JOIN dbo.SERVICE_PROVIDERS sp ON sp.PROVIDER_ID = n.PROVIDER_ID
@@ -2640,12 +2738,12 @@ GO
 /* -----------------------------------------------------------------------------------------------------
    The audit triggers (v2.10): every SYSTEM_LOGS line in one format, one line per changed field.
    ----------------------------------------------------------------------------------------------------- */
--- trg_Users_Audit
+-- trg_Users_Audit (v2.10; v2.15: the line of a new administrator)
 CREATE OR ALTER TRIGGER dbo.trg_Users_Audit ON dbo.USERS
 AFTER INSERT, UPDATE, DELETE
 AS
 BEGIN
-    /* SERVISYO-DB-V2 (v2.10: the standard SYSTEM_LOGS format, one line per changed field)
+    /* SERVISYO-DB-V2 (v2.15: a new administrator) (v2.10: the standard SYSTEM_LOGS format, one line per changed field)
        New accounts; every change of name, email, phone, account status or role (old -> new); password changes
        (never the password itself); removed accounts. Sign-ins are logged by the app (LOGIN). LAST_ACTIVITY_AT,
        INACTIVITY_WARNED_AT and NOTIFICATIONS_SEEN_AT change at every sign-in or visit and are not logged. */
@@ -2663,7 +2761,11 @@ BEGIN
     IF @ins = 1 AND @del = 0
         INSERT INTO dbo.SYSTEM_LOGS (USER_ID, USER_ROLE, ACTION_TYPE, ENTITY_NAME, ENTITY_ID, DESCRIPTION, CREATED_AT)
         SELECT @uid, @role, N'INSERT', N'User', i.USER_ID,
-               LEFT(CONCAT(@actor, N' created User #', i.USER_ID, N': ', i.ROLE, N' account ', i.EMAIL, N'.'), 500), @now
+               LEFT(CASE WHEN i.ROLE = N'Administrator' AND @role = N'Administrator' AND @uid IS NOT NULL
+                         -- v2.15: an administrator registered another administrator (Admin > Users > + Register Admin)
+                         THEN CONCAT(N'Admin ', dbo.fn_GetFullName(@uid), N' registered a new Admin account: ',
+                                     CONCAT(i.FIRST_NAME, N' ' + NULLIF(i.MIDDLE_NAME, N''), N' ', i.LAST_NAME), N' (', i.EMAIL, N').')
+                         ELSE CONCAT(@actor, N' created User #', i.USER_ID, N': ', i.ROLE, N' account ', i.EMAIL, N'.') END, 500), @now
         FROM inserted i
         ORDER BY i.USER_ID;
 
@@ -4569,6 +4671,278 @@ END TRY
 BEGIN CATCH
     IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
     INSERT @R (TEST, RESULT, DETAIL) VALUES (@t, N'FAIL', CONCAT(ERROR_NUMBER(), N': ', ERROR_MESSAGE()));
+END CATCH;
+
+------------------------------------------------------------------ 47
+SET @t = N'47 No middle name; one service name per category; a price from the base fee up; a profile change request, its CHECK, both bells and one log line per field (v2.14)';
+BEGIN TRY
+    BEGIN TRANSACTION;
+    EXEC #svSetup @A OUTPUT, @C OUTPUT, @C2 OUTPUT, @PU OUTPUT, @P OUTPUT, @S OUTPUT, @D OUTPUT;   -- base fee 300, a 650 service
+
+    -- a provider without a middle name can register (the middle name is optional)
+    SET @email = N'nomid-' + LEFT(REPLACE(CONVERT(NVARCHAR(36), NEWID()), N'-', N''), 12) + N'@selftest.local';
+    SET @biz = N'Selftest No Middle ' + LEFT(REPLACE(CONVERT(NVARCHAR(36), NEWID()), N'-', N''), 8);
+    EXEC dbo.usp_RegisterProvider @FirstName = N'Lito', @MiddleName = NULL, @LastName = N'Selftest', @Email = @email,
+         @PasswordHash = N'SELFTEST-NOT-A-REAL-PASSWORD-HASH-000000', @PhoneNumber = N'09181234888', @BusinessName = @biz,
+         @Description = N'No middle name', @Address = N'Talamban', @BaseFee = 1, @MinNoticeDays = 1, @MaxJobsPerDay = 3,
+         @NewUserId = @PU2 OUTPUT, @NewProviderId = @P2 OUTPUT;
+    IF NOT EXISTS (SELECT 1 FROM dbo.USERS WHERE USER_ID = @PU2 AND MIDDLE_NAME IS NULL)
+        THROW 59047, N'usp_RegisterProvider did not accept a provider without a middle name.', 1;
+
+    -- the same name in ANOTHER category is fine, at exactly the base fee; inner spaces count once
+    INSERT INTO dbo.SERVICE_CATEGORIES (CATEGORY_NAME, DESCRIPTION, IS_ACTIVE)
+    VALUES (N'Selftest Other ' + LEFT(REPLACE(CONVERT(NVARCHAR(36), NEWID()), N'-', N''), 8), N'Self-test only', 1);
+    SET @k = CAST(SCOPE_IDENTITY() AS INT);
+    SELECT @kw = REPLACE(SERVICE_NAME, N' ', N'   ') FROM dbo.SERVICES WHERE SERVICE_ID = @S;      -- "Leak   Repair   <tag>"
+    EXEC dbo.usp_AddService @ProviderUserId = @PU, @CategoryId = @k, @ServiceName = @kw, @Description = NULL,
+         @Price = 300, @DurationMinutes = 60, @NewServiceId = @S2 OUTPUT;
+    IF NOT EXISTS (SELECT 1 FROM dbo.SERVICES s JOIN dbo.SERVICES o ON o.SERVICE_ID = @S
+                   WHERE s.SERVICE_ID = @S2 AND s.SERVICE_NAME = o.SERVICE_NAME AND s.CATEGORY_ID = @k AND s.PRICE = 300)
+        THROW 59047, N'usp_AddService did not add the same name in another category at the base fee (inner spaces once).', 1;
+
+    -- the UNIQUE index refuses the same name twice in one category, whatever writes it (capital letters do not matter)
+    SET @n = 0;
+    BEGIN TRY
+        INSERT INTO dbo.SERVICES (PROVIDER_ID, CATEGORY_ID, SERVICE_NAME, DESCRIPTION, PRICE, DURATION_MINUTES, IS_ACTIVE)
+        SELECT PROVIDER_ID, CATEGORY_ID, UPPER(SERVICE_NAME), NULL, PRICE, DURATION_MINUTES, 1 FROM dbo.SERVICES WHERE SERVICE_ID = @S;
+    END TRY BEGIN CATCH IF ERROR_NUMBER() IN (2601, 2627) SET @n = 1; END CATCH;
+    IF @n <> 1 THROW 59047, N'UX_SERVICES_PROVIDER_CATEGORY_NAME accepted the same name twice in one category.', 1;
+
+    -- a profile change request keeps the four business details all together, with a base fee of 1 or more (CHECK)
+    SET @n = 0;
+    BEGIN TRY   -- half a profile: a business name without a phone, address and base fee
+        INSERT INTO dbo.PROVIDER_NAME_CHANGE_REQUESTS (PROVIDER_ID, FIRST_NAME, MIDDLE_NAME, LAST_NAME, BUSINESS_NAME, REASON, STATUS, REQUESTED_AT)
+        VALUES (@P, N'Mary', N'Cruz', N'Selftest', N'Half Request', N'Missing phone', N'Pending', SYSUTCDATETIME());
+    END TRY BEGIN CATCH IF ERROR_NUMBER() = 547 SET @n += 1; END CATCH;
+    BEGIN TRY   -- a base fee of 0
+        INSERT INTO dbo.PROVIDER_NAME_CHANGE_REQUESTS (PROVIDER_ID, FIRST_NAME, LAST_NAME, BUSINESS_NAME, PHONE_NUMBER, ADDRESS, BASE_FEE, REASON, STATUS, REQUESTED_AT)
+        VALUES (@P, N'Mary', N'Selftest', N'Zero Fee', N'09181234567', N'Banilad', 0, N'Zero', N'Pending', SYSUTCDATETIME());
+    END TRY BEGIN CATCH IF ERROR_NUMBER() = 547 SET @n += 1; END CATCH;
+    IF @n <> 2 THROW 59047, N'CK_PROVIDER_NAME_CHANGE_REQUESTS_PROFILE accepted half a profile or a base fee of 0.', 1;
+
+    -- the provider asks for a new phone number and a higher base fee (the app saves the whole requested profile)
+    INSERT INTO dbo.PROVIDER_NAME_CHANGE_REQUESTS (PROVIDER_ID, FIRST_NAME, MIDDLE_NAME, LAST_NAME, BUSINESS_NAME, PHONE_NUMBER, ADDRESS, BASE_FEE,
+                                                   REASON, STATUS, REQUESTED_AT)
+    SELECT @P, u.FIRST_NAME, u.MIDDLE_NAME, u.LAST_NAME, p.BUSINESS_NAME, N'09991234567', p.ADDRESS, 400,
+           N'New number, higher fee', N'Pending', SYSUTCDATETIME()
+    FROM dbo.SERVICE_PROVIDERS p JOIN dbo.USERS u ON u.USER_ID = p.USER_ID
+    WHERE p.PROVIDER_ID = @P;
+    SET @n = CAST(SCOPE_IDENTITY() AS INT);
+    DELETE @Note; INSERT @Note EXEC dbo.usp_GetNotifications @UserId = @A;
+    SET @biz = (SELECT BUSINESS_NAME FROM dbo.SERVICE_PROVIDERS WHERE PROVIDER_ID = @P);
+    IF NOT EXISTS (SELECT 1 FROM @Note WHERE Kind = N'name-change-new'
+                   AND Message LIKE N'%(' + @biz + N') asks to change their profile details. Open Profile Changes to approve or reject it.')
+        THROW 59047, N'The administrator does not see the waiting profile change request.', 1;
+
+    -- approved as the app does it: the decision row, the request, then every value where it lives
+    INSERT INTO dbo.ADMIN_ACTIONS (ADMIN_USER_ID, ACTION_TYPE, TARGET_TYPE, TARGET_PROVIDER_ID, REASON, CREATED_AT)
+    VALUES (@A, N'Name Change Approved', N'SERVICE_PROVIDER', @P, N'Selftest: phone number, base fee', SYSUTCDATETIME());
+    UPDATE dbo.PROVIDER_NAME_CHANGE_REQUESTS SET STATUS = N'Approved', DECIDED_BY_ACTION_ID = CAST(SCOPE_IDENTITY() AS INT) WHERE REQUEST_ID = @n;
+    UPDATE dbo.USERS SET PHONE_NUMBER = N'09991234567' WHERE USER_ID = @PU;
+    UPDATE dbo.SERVICE_PROVIDERS SET BASE_FEE = 400 WHERE PROVIDER_ID = @P;
+    IF (SELECT COUNT(*) FROM dbo.SYSTEM_LOGS
+        WHERE ACTION_TYPE = N'UPDATE'
+          AND ((ENTITY_NAME = N'User' AND ENTITY_ID = @PU AND DESCRIPTION LIKE N'%: phone ''09181234567'' -> ''09991234567''.')
+               OR (ENTITY_NAME = N'Provider' AND ENTITY_ID = @P AND DESCRIPTION LIKE N'%: base fee ''PHP 300.00'' -> ''PHP 400.00''.'))) <> 2
+        THROW 59047, N'System Logs does not have one line per changed field (phone, base fee).', 1;
+
+    DELETE @Note; INSERT @Note EXEC dbo.usp_GetNotifications @UserId = @PU;
+    IF NOT EXISTS (SELECT 1 FROM @Note WHERE Kind = N'name-change' AND Message = N'Your profile change request was approved. Your profile now shows the new details.')
+        THROW 59047, N'The provider does not see the approval of the profile change.', 1;
+
+    INSERT @R (TEST, RESULT) VALUES (@t, N'PASS');
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    INSERT @R (TEST, RESULT, DETAIL) VALUES (@t, N'FAIL', CONCAT(ERROR_NUMBER(), N': ', ERROR_MESSAGE()));
+END CATCH;
+
+------------------------------------------------------------------ 48
+SET @t = N'48 usp_RegisterProvider: a base fee of 0 is refused (50109) (v2.14)';
+BEGIN TRY
+    BEGIN TRANSACTION;
+    SET @email = N'zero-' + LEFT(REPLACE(CONVERT(NVARCHAR(36), NEWID()), N'-', N''), 12) + N'@selftest.local';
+    EXEC dbo.usp_RegisterProvider @FirstName = N'Zed', @MiddleName = NULL, @LastName = N'Selftest', @Email = @email,
+         @PasswordHash = N'SELFTEST-NOT-A-REAL-PASSWORD-HASH-000000', @PhoneNumber = N'09181234777', @BusinessName = N'Selftest Zero Fee',
+         @Description = N'Free', @Address = N'Talamban', @BaseFee = 0, @MinNoticeDays = 1, @MaxJobsPerDay = 3,
+         @NewUserId = @PU2 OUTPUT, @NewProviderId = @P2 OUTPUT;
+    ROLLBACK TRANSACTION;
+    INSERT @R (TEST, RESULT, DETAIL) VALUES (@t, N'FAIL', N'No error was raised.');
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    INSERT @R (TEST, RESULT, DETAIL) VALUES (@t, IIF(ERROR_NUMBER() = 50109, N'PASS', N'FAIL'), CONCAT(ERROR_NUMBER(), N': ', ERROR_MESSAGE()));
+END CATCH;
+
+------------------------------------------------------------------ 49
+SET @t = N'49 usp_AddService: a price below the base fee is refused (50124, "at least your base fee") (v2.14)';
+BEGIN TRY
+    BEGIN TRANSACTION;
+    EXEC #svSetup @A OUTPUT, @C OUTPUT, @C2 OUTPUT, @PU OUTPUT, @P OUTPUT, @S OUTPUT, @D OUTPUT;   -- base fee 300
+    SET @kw = N'Cheap Check ' + LEFT(REPLACE(CONVERT(NVARCHAR(36), NEWID()), N'-', N''), 8);
+    SET @k = (SELECT CATEGORY_ID FROM dbo.SERVICES WHERE SERVICE_ID = @S);
+    EXEC dbo.usp_AddService @ProviderUserId = @PU, @CategoryId = @k, @ServiceName = @kw, @Description = NULL,
+         @Price = 299.99, @DurationMinutes = 60, @NewServiceId = @S2 OUTPUT;
+    ROLLBACK TRANSACTION;
+    INSERT @R (TEST, RESULT, DETAIL) VALUES (@t, N'FAIL', N'No error was raised.');
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    INSERT @R (TEST, RESULT, DETAIL)
+    VALUES (@t, IIF(ERROR_NUMBER() = 50124 AND ERROR_MESSAGE() = CONCAT(N'The price must be at least your base fee (', NCHAR(8369), N'300.00).'), N'PASS', N'FAIL'),
+            CONCAT(ERROR_NUMBER(), N': ', ERROR_MESSAGE()));
+END CATCH;
+
+------------------------------------------------------------------ 50
+SET @t = N'50 usp_AddService: a price of 0 is refused (50124) (v2.14)';
+BEGIN TRY
+    BEGIN TRANSACTION;
+    EXEC #svSetup @A OUTPUT, @C OUTPUT, @C2 OUTPUT, @PU OUTPUT, @P OUTPUT, @S OUTPUT, @D OUTPUT;
+    SET @kw = N'Free Check ' + LEFT(REPLACE(CONVERT(NVARCHAR(36), NEWID()), N'-', N''), 8);
+    SET @k = (SELECT CATEGORY_ID FROM dbo.SERVICES WHERE SERVICE_ID = @S);
+    EXEC dbo.usp_AddService @ProviderUserId = @PU, @CategoryId = @k, @ServiceName = @kw, @Description = NULL,
+         @Price = 0, @DurationMinutes = 60, @NewServiceId = @S2 OUTPUT;
+    ROLLBACK TRANSACTION;
+    INSERT @R (TEST, RESULT, DETAIL) VALUES (@t, N'FAIL', N'No error was raised.');
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    INSERT @R (TEST, RESULT, DETAIL)
+    VALUES (@t, IIF(ERROR_NUMBER() = 50124 AND ERROR_MESSAGE() LIKE N'Enter a price more than 0%', N'PASS', N'FAIL'), CONCAT(ERROR_NUMBER(), N': ', ERROR_MESSAGE()));
+END CATCH;
+
+------------------------------------------------------------------ 51
+SET @t = N'51 usp_AddService: the same name in the same category is refused (50126, "under this category") (v2.14)';
+BEGIN TRY
+    BEGIN TRANSACTION;
+    EXEC #svSetup @A OUTPUT, @C OUTPUT, @C2 OUTPUT, @PU OUTPUT, @P OUTPUT, @S OUTPUT, @D OUTPUT;
+    SELECT @kw = LOWER(SERVICE_NAME), @k = CATEGORY_ID FROM dbo.SERVICES WHERE SERVICE_ID = @S;
+    EXEC dbo.usp_AddService @ProviderUserId = @PU, @CategoryId = @k, @ServiceName = @kw, @Description = NULL,
+         @Price = 650, @DurationMinutes = 60, @NewServiceId = @S2 OUTPUT;
+    ROLLBACK TRANSACTION;
+    INSERT @R (TEST, RESULT, DETAIL) VALUES (@t, N'FAIL', N'No error was raised.');
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    INSERT @R (TEST, RESULT, DETAIL)
+    VALUES (@t, IIF(ERROR_NUMBER() = 50126 AND ERROR_MESSAGE() = N'You already have a service with this name under this category.', N'PASS', N'FAIL'),
+            CONCAT(ERROR_NUMBER(), N': ', ERROR_MESSAGE()));
+END CATCH;
+
+------------------------------------------------------------------ 52
+SET @t = N'52 An administrator registers an administrator: ONE System Logs line, "Admin ... registered a new Admin account: ..." (v2.15)';
+BEGIN TRY
+    BEGIN TRANSACTION;
+    EXEC #svSetup @A OUTPUT, @C OUTPUT, @C2 OUTPUT, @PU OUTPUT, @P OUTPUT, @S OUTPUT, @D OUTPUT;
+    -- what the website does when administrator @A registers someone (the session says who is signed in)
+    EXEC sp_set_session_context @key = N'servisyo_user_id', @value = @A;
+    EXEC sp_set_session_context @key = N'servisyo_user_role', @value = N'Administrator';
+    SET @email = N'nina-' + LEFT(REPLACE(CONVERT(NVARCHAR(36), NEWID()), N'-', N''), 12) + N'@selftest.local';
+    INSERT INTO dbo.USERS (FIRST_NAME, LAST_NAME, EMAIL, PASSWORD_HASH, ROLE, ACCOUNT_STATUS, CREATED_AT, LAST_ACTIVITY_AT, EMAIL_VERIFICATION_PENDING)
+    VALUES (N'Nina', N'Selftest', @email, N'SELFTEST-NOT-A-REAL-PASSWORD-HASH-000000', N'Administrator', N'Active', SYSUTCDATETIME(), SYSUTCDATETIME(), 0);
+    SET @n = CAST(SCOPE_IDENTITY() AS INT);
+    EXEC sp_set_session_context @key = N'servisyo_user_id', @value = NULL;
+    EXEC sp_set_session_context @key = N'servisyo_user_role', @value = NULL;
+
+    IF (SELECT COUNT(*) FROM dbo.SYSTEM_LOGS WHERE ENTITY_NAME = N'User' AND ENTITY_ID = @n AND ACTION_TYPE = N'INSERT') <> 1
+        THROW 59052, N'A new administrator did not get exactly ONE INSERT line.', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.SYSTEM_LOGS
+                   WHERE ENTITY_NAME = N'User' AND ENTITY_ID = @n AND ACTION_TYPE = N'INSERT' AND USER_ID = @A AND USER_ROLE = N'Administrator'
+                     AND DESCRIPTION = CONCAT(N'Admin ', dbo.fn_GetFullName(@A), N' registered a new Admin account: Nina Selftest (', @email, N').'))
+        THROW 59052, N'The INSERT line of a new administrator is not "Admin {name} registered a new Admin account: {name} ({email})."', 1;
+    -- every other new account keeps the v2.10 standard line (the sample customer was registered by nobody signed in)
+    IF NOT EXISTS (SELECT 1 FROM dbo.SYSTEM_LOGS WHERE ENTITY_NAME = N'User' AND ENTITY_ID = @C AND ACTION_TYPE = N'INSERT'
+                   AND DESCRIPTION LIKE CONCAT(N'% created User #', @C, N': Customer account %'))
+        THROW 59052, N'A new customer no longer gets the standard INSERT line.', 1;
+
+    INSERT @R (TEST, RESULT) VALUES (@t, N'PASS');
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    EXEC sp_set_session_context @key = N'servisyo_user_id', @value = NULL;
+    EXEC sp_set_session_context @key = N'servisyo_user_role', @value = NULL;
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    INSERT @R (TEST, RESULT, DETAIL) VALUES (@t, N'FAIL', CONCAT(ERROR_NUMBER(), N': ', ERROR_MESSAGE()));
+END CATCH;
+
+------------------------------------------------------------------ 53
+SET @t = N'53 ADMIN_ACTIONS: an ADMIN target points to an administrator account; a mixed-up target is refused (547) (v2.15)';
+BEGIN TRY
+    BEGIN TRANSACTION;
+    EXEC #svSetup @A OUTPUT, @C OUTPUT, @C2 OUTPUT, @PU OUTPUT, @P OUTPUT, @S OUTPUT, @D OUTPUT;
+    SET @email = N'omar-' + LEFT(REPLACE(CONVERT(NVARCHAR(36), NEWID()), N'-', N''), 12) + N'@selftest.local';
+    INSERT INTO dbo.USERS (FIRST_NAME, LAST_NAME, EMAIL, PASSWORD_HASH, ROLE, ACCOUNT_STATUS, CREATED_AT, EMAIL_VERIFICATION_PENDING)
+    VALUES (N'Omar', N'Selftest', @email, N'SELFTEST-NOT-A-REAL-PASSWORD-HASH-000000', N'Administrator', N'Active', SYSUTCDATETIME(), 0);
+    SET @PU2 = CAST(SCOPE_IDENTITY() AS INT);
+
+    -- administrator @A suspends administrator @PU2: the status and the admin log row (as the app saves them)
+    UPDATE dbo.USERS SET ACCOUNT_STATUS = N'Suspended' WHERE USER_ID = @PU2;
+    INSERT INTO dbo.ADMIN_ACTIONS (ADMIN_USER_ID, ACTION_TYPE, TARGET_TYPE, TARGET_ADMIN_ID, REASON, CREATED_AT)
+    VALUES (@A, N'Account Suspended', N'ADMIN', @PU2, N'Self-test', SYSUTCDATETIME());
+    IF NOT EXISTS (SELECT 1 FROM dbo.ADMIN_ACTIONS a JOIN dbo.USERS u ON u.USER_ID = a.TARGET_ADMIN_ID
+                   WHERE a.TARGET_TYPE = N'ADMIN' AND a.TARGET_ADMIN_ID = @PU2 AND u.ROLE = N'Administrator' AND u.ACCOUNT_STATUS = N'Suspended')
+        THROW 59053, N'The ADMIN admin-log row was not saved.', 1;
+
+    SET @n = 0;     -- wrong rows refused
+    BEGIN TRY   -- ADMIN, but the customer column is filled
+        INSERT INTO dbo.ADMIN_ACTIONS (ADMIN_USER_ID, ACTION_TYPE, TARGET_TYPE, TARGET_CUSTOMER_ID, CREATED_AT)
+        VALUES (@A, N'Account Suspended', N'ADMIN', (SELECT CUSTOMER_ID FROM dbo.CUSTOMERS WHERE USER_ID = @C), SYSUTCDATETIME());
+    END TRY BEGIN CATCH IF ERROR_NUMBER() = 547 SET @n += 1; END CATCH;
+    BEGIN TRY   -- CUSTOMER, with the admin column filled too
+        INSERT INTO dbo.ADMIN_ACTIONS (ADMIN_USER_ID, ACTION_TYPE, TARGET_TYPE, TARGET_CUSTOMER_ID, TARGET_ADMIN_ID, CREATED_AT)
+        VALUES (@A, N'Account Suspended', N'CUSTOMER', (SELECT CUSTOMER_ID FROM dbo.CUSTOMERS WHERE USER_ID = @C), @PU2, SYSUTCDATETIME());
+    END TRY BEGIN CATCH IF ERROR_NUMBER() = 547 SET @n += 1; END CATCH;
+    BEGIN TRY   -- ADMIN pointing to an account that does not exist (FOREIGN KEY)
+        INSERT INTO dbo.ADMIN_ACTIONS (ADMIN_USER_ID, ACTION_TYPE, TARGET_TYPE, TARGET_ADMIN_ID, CREATED_AT)
+        VALUES (@A, N'Account Suspended', N'ADMIN', -1, SYSUTCDATETIME());
+    END TRY BEGIN CATCH IF ERROR_NUMBER() = 547 SET @n += 1; END CATCH;
+    IF @n <> 3 THROW 59053, N'A mixed-up ADMIN_ACTIONS target was accepted.', 1;
+
+    INSERT @R (TEST, RESULT) VALUES (@t, N'PASS');
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    INSERT @R (TEST, RESULT, DETAIL) VALUES (@t, N'FAIL', CONCAT(ERROR_NUMBER(), N': ', ERROR_MESSAGE()));
+END CATCH;
+
+------------------------------------------------------------------ 54
+SET @t = N'54 usp_AddService: a price of exactly 100,000 is added (v2.16)';
+BEGIN TRY
+    BEGIN TRANSACTION;
+    EXEC #svSetup @A OUTPUT, @C OUTPUT, @C2 OUTPUT, @PU OUTPUT, @P OUTPUT, @S OUTPUT, @D OUTPUT;   -- base fee 300
+    SET @kw = N'Top Price ' + LEFT(REPLACE(CONVERT(NVARCHAR(36), NEWID()), N'-', N''), 8);
+    SET @k = (SELECT CATEGORY_ID FROM dbo.SERVICES WHERE SERVICE_ID = @S);
+    EXEC dbo.usp_AddService @ProviderUserId = @PU, @CategoryId = @k, @ServiceName = @kw, @Description = NULL,
+         @Price = 100000, @DurationMinutes = 60, @NewServiceId = @S2 OUTPUT;
+    IF NOT EXISTS (SELECT 1 FROM dbo.SERVICES WHERE SERVICE_ID = @S2 AND PRICE = 100000)
+        THROW 59054, N'A price of 100,000 was not added.', 1;
+    INSERT @R (TEST, RESULT) VALUES (@t, N'PASS');
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    INSERT @R (TEST, RESULT, DETAIL) VALUES (@t, N'FAIL', CONCAT(ERROR_NUMBER(), N': ', ERROR_MESSAGE()));
+END CATCH;
+
+------------------------------------------------------------------ 55
+SET @t = N'55 usp_AddService: a price above 100,000 is refused (50124, "up to 100,000") (v2.16)';
+BEGIN TRY
+    BEGIN TRANSACTION;
+    EXEC #svSetup @A OUTPUT, @C OUTPUT, @C2 OUTPUT, @PU OUTPUT, @P OUTPUT, @S OUTPUT, @D OUTPUT;
+    SET @kw = N'Too Much ' + LEFT(REPLACE(CONVERT(NVARCHAR(36), NEWID()), N'-', N''), 8);
+    SET @k = (SELECT CATEGORY_ID FROM dbo.SERVICES WHERE SERVICE_ID = @S);
+    EXEC dbo.usp_AddService @ProviderUserId = @PU, @CategoryId = @k, @ServiceName = @kw, @Description = NULL,
+         @Price = 100000.01, @DurationMinutes = 60, @NewServiceId = @S2 OUTPUT;
+    ROLLBACK TRANSACTION;
+    INSERT @R (TEST, RESULT, DETAIL) VALUES (@t, N'FAIL', N'No error was raised.');
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    INSERT @R (TEST, RESULT, DETAIL)
+    VALUES (@t, IIF(ERROR_NUMBER() = 50124 AND ERROR_MESSAGE() = N'Enter a price more than 0, up to 100,000.', N'PASS', N'FAIL'),
+            CONCAT(ERROR_NUMBER(), N': ', ERROR_MESSAGE()));
 END CATCH;
 
 ------------------------------------------------------------------ results

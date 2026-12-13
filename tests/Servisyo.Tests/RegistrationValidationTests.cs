@@ -256,8 +256,9 @@ public class RegistrationValidationTests
             Assert.True(Fails(c, field), "customer " + field + " should be required");
 
         var p = new RegisterProviderViewModel { MinNoticeDays = 1, MaxJobsPerDay = 5 };
-        foreach (var field in new[] { "FirstName", "MiddleName", "LastName", "Email", "PhoneNumber", "Password", "ConfirmPassword", "BusinessName", "Description", "Address", "BaseFee" })
+        foreach (var field in new[] { "FirstName", "LastName", "Email", "PhoneNumber", "Password", "ConfirmPassword", "BusinessName", "Description", "Address", "BaseFee" })
             Assert.True(Fails(p, field), "provider " + field + " should be required");
+        Assert.False(Fails(p, "MiddleName"), "provider MiddleName is optional (database v2.14)");
     }
 
     [Theory]
