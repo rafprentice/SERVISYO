@@ -111,6 +111,8 @@ Do not delete anything else: the `uploads` folder (profile photos and proof phot
 - **Export PDF Report** (v2.15): the Month list goes back to January 2026; Dashboard, Summary and Details each print
   cleanly (Details in landscape, the table header repeats on every page). v2.16: **All** prints the three one after the
   other (the Details pages in landscape).
+- **Export PDF Report** (report enhancements, no database change): Dashboard has a second card row, *"vs Nov"* under
+  each card, Top 5 Providers and a revenue line chart; **Matrix** prints four cross-tables in landscape; **All** has 4 parts.
 - **Provider → My Services → Add Service** (v2.16): the price box cannot hold more than 100,000 (typing past it is undone,
   *"The price can be at most ₱100,000.00."*); the same for the base fee boxes. **+ Register Admin** accepts a middle
   initial (*Ricardo M. Balsanilya*).

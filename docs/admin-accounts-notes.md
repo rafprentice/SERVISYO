@@ -50,7 +50,7 @@ No new table. The design file (`docs/sql/DatabaseDesign-v2.sql`) is v2.15 with s
 ## 4. Export PDF Report (Admin Dashboard → Export PDF Report, `GET /admin/report?month=yyyy-MM&type=dashboard|summary|details`)
 - Toolbar (not printed): **Month** list (`MMMM yyyy`, newest first, from this month in Cebu time down to January 2026
   or the first record) and **Report** list (Dashboard / Summary / Details; v2.16 adds **All**, the three in one
-  document). Changing either shows it at once; **Show**
+  document; later also **Matrix**, see `report-matrix-notes.md`). Changing either shows it at once; **Show**
   does the same. The header reads *"Monthly {Type} Report · {Month Year}"*.
 - **Dashboard**: the 4 Sales & Earnings cards, top 5 categories with share bars, revenue of the last 6 months.
 - **Summary**: financial summary, bookings by status with Total and Completion Rate, customers and providers (with new

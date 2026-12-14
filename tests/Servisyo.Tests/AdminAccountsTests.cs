@@ -374,15 +374,15 @@ public class AdminMonthlyReportTypeTests
         Assert.Equal("Monthly Summary Report · December 2026", vm.Heading);
         Assert.Equal("summary", vm.TypeKey);
         Assert.Equal("Platform Fee (10%)", vm.FeeLabel);
-        Assert.Equal(new[] { "dashboard", "summary", "details", "all" }, ReportTypes.All.Select(ReportTypes.Key));
+        Assert.Equal(new[] { "dashboard", "summary", "details", "matrix", "all" }, ReportTypes.All.Select(ReportTypes.Key));   // Matrix: v2.16 report enhancements
 
         // v2.16: All = Dashboard + Summary + Details in one document
         var all = new AdminReportViewModel { Type = ReportType.All, MonthLabel = "December 2026" };
         Assert.Equal("Monthly Combined Report · December 2026", all.Heading);
         Assert.Equal("all", all.TypeKey);
-        Assert.Equal("All (Dashboard + Summary + Details)", ReportTypes.Label(ReportType.All));
+        Assert.Equal("All (Dashboard + Summary + Details + Matrix)", ReportTypes.Label(ReportType.All));
         Assert.Equal("Summary", ReportTypes.Label(ReportType.Summary));
-        Assert.True(ReportTypes.ShowsDashboard(ReportType.All) && ReportTypes.ShowsSummary(ReportType.All) && ReportTypes.ShowsDetails(ReportType.All));
+        Assert.True(ReportTypes.ShowsDashboard(ReportType.All) && ReportTypes.ShowsSummary(ReportType.All) && ReportTypes.ShowsDetails(ReportType.All) && ReportTypes.ShowsMatrix(ReportType.All));
         Assert.False(ReportTypes.ShowsDetails(ReportType.Summary) || ReportTypes.ShowsSummary(ReportType.Details) || ReportTypes.ShowsDashboard(ReportType.Details));
     }
 

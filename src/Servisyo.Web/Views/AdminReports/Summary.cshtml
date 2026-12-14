@@ -11,16 +11,20 @@
     var title = $"SERVISYO {Model.Heading}";
     string StatusCss(string status) => status == "Completed" ? "ok" : (status is "Cancelled" or "Rejected" ? "bad" : "");
 
-    // which parts this report shows: one of them, or all three (v2.16: "All")
+    // which parts this report shows: one of them, or all of them (v2.16: "All"; Matrix since the v2.16 report enhancements)
     var showDashboard = ReportTypes.ShowsDashboard(Model.Type);
     var showSummary = ReportTypes.ShowsSummary(Model.Type);
     var showDetails = ReportTypes.ShowsDetails(Model.Type);
+    var showMatrix = ReportTypes.ShowsMatrix(Model.Type);
     var combined = Model.Type == ReportType.All;
-    var onlyDetails = Model.Type == ReportType.Details;
+    var onlyWide = Model.Type is ReportType.Details or ReportType.Matrix;      // printed in landscape from the first page
     var parts = new List<string>();
     if (showDashboard) parts.Add("Dashboard");
     if (showSummary) parts.Add("Summary");
     if (showDetails) parts.Add("Details");
+    if (showMatrix) parts.Add("Matrix");
+    string Tone(ReportChange c) => c.Tone switch { ReportTone.Good => "good", ReportTone.Bad => "bad", _ => "same" };
+    string Pct(decimal v) => v.ToString("0.#", inv) + "%";
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -61,6 +65,31 @@
         .kpi span { display: block; color: var(--muted); font-size: 11px; }
         .kpi strong { display: block; margin-top: 2px; font: 700 17px Poppins, Inter, sans-serif; }
         .kpi.hl { background: var(--brand-soft); border-color: #C7D2FE; }
+        .kpi .chg { display: block; margin-top: 3px; font-size: 10.5px; font-style: normal; font-weight: 600; color: var(--muted); }
+        .kpi .chg.good { color: var(--ok); }
+        .kpi .chg.bad { color: var(--bad); }
+        .chart { display: block; width: 100%; height: auto; margin: 2px 0 10px; }
+        .chart text { font: 11px Inter, "Segoe UI", Arial, sans-serif; fill: var(--muted); }
+        .chart text.val { font-weight: 600; fill: var(--ink); }
+        .sub2 { display: block; color: var(--muted); font-size: 10.5px; }
+        .rating { white-space: nowrap; }
+        /* matrices: each cell = count (top) and paid revenue (below); shaded light -> dark by count (one hue) */
+        .mx-sub { margin: -4px 0 8px; color: var(--muted); font-size: 11px; }
+        table.matrix { font-size: 11px; }
+        table.matrix th, table.matrix td { padding: 4px 7px; border: 1px solid var(--line); }
+        table.matrix tbody th { text-transform: none; letter-spacing: 0; font-size: 11px; color: var(--ink); background: #fff; }
+        table.matrix thead th { text-align: right; vertical-align: bottom; }
+        table.matrix thead th:first-child { text-align: left; }
+        table.matrix th .t { display: block; font-weight: 500; text-transform: none; letter-spacing: 0; }
+        table.matrix td.cell { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        table.matrix .c { display: block; font-weight: 600; color: var(--ink); }
+        table.matrix .r { display: block; font-size: 10px; color: #374151; }
+        table.matrix .z { color: #9CA3AF; }
+        table.matrix .tot { background: #F9FAFB; }
+        .h1 { background: #EEF2FF; } .h2 { background: #E0E7FF; } .h3 { background: #C7D2FE; } .h4 { background: #A5B4FC; }
+        .legend { margin: 6px 0 0; color: var(--muted); font-size: 11px; }
+        .legend .sw { display: inline-block; width: 14px; height: 10px; margin: 0 1px -1px; border: 1px solid #D1D5DB; border-radius: 2px; }
+        .matrix-block { break-inside: avoid; page-break-inside: avoid; }
         table { width: 100%; border-collapse: collapse; }
         th, td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
         th { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; background: #F9FAFB; }
@@ -79,8 +108,8 @@
         .note { margin-top: 18px; padding: 10px 12px; border-radius: 8px; background: #F9FAFB; color: var(--muted); font-size: 10.5px; }
         footer.doc { margin-top: 18px; padding-top: 10px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; color: var(--muted); font-size: 10.5px; }
         .empty { color: var(--muted); font-style: italic; }
-        /* Details on its own is printed in landscape; in the combined report only the Details pages are landscape (named page) */
-        @@page { size: A4 @(onlyDetails ? "landscape" : "portrait"); margin: 12mm; }
+        /* Details or Matrix on its own is printed in landscape; in the combined report only those pages are landscape (named page) */
+        @@page { size: A4 @(onlyWide ? "landscape" : "portrait"); margin: 12mm; }
         @@page wide { size: A4 landscape; margin: 12mm; }
         @@media print {
             html { background: #fff; }
@@ -95,12 +124,12 @@
             h2 { break-after: avoid; page-break-after: avoid; }
             * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         }
-        @@media (max-width: 860px) { .page, .page.wide { width: auto; margin: 0; padding: 20px 16px; } .kpis { grid-template-columns: repeat(2, 1fr); } .two { grid-template-columns: 1fr; } table.lines { display: block; overflow-x: auto; } }
+        @@media screen and (max-width: 860px) { .page, .page.wide { width: auto; margin: 0; padding: 20px 16px; } .kpis { grid-template-columns: repeat(2, 1fr); } .two { grid-template-columns: 1fr; } table.lines { display: block; overflow-x: auto; } }
     </style>
 </head>
 <body>
     <div class="bar no-print">
-        @* GET /admin/report?month=yyyy-MM&type=dashboard|summary|details|all; changing a list shows it at once *@
+        @* GET /admin/report?month=yyyy-MM&type=dashboard|summary|details|matrix|all; changing a list shows it at once *@
         <form method="get" action="@Url.Action("Summary", "AdminReports")">
             <label for="rp-month">Month</label>
             <select id="rp-month" name="month" onchange="this.form.submit()">
@@ -149,15 +178,94 @@
             </header>
         }
 
+        void Kpi(string label, string value, ReportChange change, bool highlight = false)
+        {
+            <div class="kpi@(highlight ? " hl" : "")">
+                <span>@label</span><strong>@value</strong>
+                <em class="chg @Tone(change)">@change.Text</em>
+            </div>
+        }
+
+        // Revenue of the last 6 months as a line (one series, so no legend; the table under it has every number).
+        void RevenueChart()
+        {
+            var pts = Model.Trend;
+            if (pts.Count == 0) return;
+            const int W = 680, H = 210, L = 64, R = 18, T = 26, B = 34;
+            double plotW = W - L - R, plotH = H - T - B;
+
+            // clean y ticks: a 1 / 2 / 2.5 / 5 x 10^k step, about 4 of them
+            decimal NiceStep(decimal raw)
+            {
+                if (raw <= 0) return 250m;
+                var pow = (decimal)Math.Pow(10, Math.Floor(Math.Log10((double)raw)));
+                var f = raw / pow;
+                return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5m ? 2.5m : f <= 5 ? 5 : 10) * pow;
+            }
+            var step = NiceStep(maxTrend / 4m);
+            var ticks = maxTrend <= 0 ? 4 : Math.Max(1, (int)Math.Ceiling(maxTrend / step));
+            var top = step * ticks;
+            string Tick(decimal v) => v == 0 ? "₱0" : top >= 10000m ? "₱" + (v / 1000m).ToString("#,##0.#", inv) + "K" : "₱" + v.ToString("#,##0", inv);
+            double X(int i) => L + plotW * (i + 0.5) / pts.Count;
+            double Y(decimal v) => T + plotH * (1 - (double)(v / top));
+            string F(double v) => v.ToString("0.#", inv);
+
+            var line = string.Join(" ", pts.Select((p, i) => (i == 0 ? "M" : "L") + F(X(i)) + " " + F(Y(p.Revenue))));
+            var area = line + $" L{F(X(pts.Count - 1))} {F(T + plotH)} L{F(X(0))} {F(T + plotH)} Z";
+            var last = pts.Count - 1;
+            var maxIndex = pts.Select((p, i) => (p, i)).OrderByDescending(x => x.p.Revenue).ThenByDescending(x => x.i).First().i;
+            var aria = "Revenue, last 6 months: " + string.Join("; ", pts.Select(p => $"{p.Month} {Peso(p.Revenue)}"));
+            // an SVG <text> element (in Razor code "<text>" is Razor's own tag, so it is written out here, encoded)
+            Microsoft.AspNetCore.Html.IHtmlContent Label(double x, double y, string anchor, string content, string? css = null) =>
+                Html.Raw($"<text{(css is null ? "" : $" class=\"{css}\"")} x=\"{F(x)}\" y=\"{F(y)}\" text-anchor=\"{anchor}\">{System.Net.WebUtility.HtmlEncode(content)}</text>");
+
+            <svg class="chart" viewBox="0 0 @W @H" role="img" aria-label="@aria">
+                @for (var k = 0; k <= ticks; k++)
+                {
+                    var v = step * k;
+                    <line x1="@L" x2="@(W - R)" y1="@F(Y(v))" y2="@F(Y(v))" stroke="#E5E7EB" stroke-width="1" />
+                    @Label(L - 8, Y(v) + 4, "end", Tick(v))
+                }
+                <path d="@area" fill="#4F46E5" fill-opacity="0.1" stroke="none" />
+                <path d="@line" fill="none" stroke="#4F46E5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+                @for (var i = 0; i < pts.Count; i++)
+                {
+                    var p = pts[i];
+                    <g>
+                        <title>@p.Month: @Peso(p.Revenue) (@N(p.PaidBookings) paid booking@(p.PaidBookings == 1 ? "" : "s"))</title>
+                        <circle cx="@F(X(i))" cy="@F(Y(p.Revenue))" r="12" fill="transparent" />
+                        <circle cx="@F(X(i))" cy="@F(Y(p.Revenue))" r="4" fill="#4F46E5" stroke="#fff" stroke-width="2" />
+                    </g>
+                    @Label(X(i), H - 12, "middle", p.Month)
+                    @if (i == last || (i == maxIndex && p.Revenue > 0))
+                    {
+                        @Label(X(i), Y(p.Revenue) - 10, "middle", Peso(p.Revenue), "val")
+                    }
+                }
+            </svg>
+        }
+
         void DashboardPart()
         {
             <!-- ============ Dashboard: executive visuals ============ -->
             <h2>Sales &amp; Earnings</h2>
             <div class="kpis">
-                <div class="kpi hl"><span>Total Revenue</span><strong>@Peso(Model.TotalRevenue)</strong></div>
-                <div class="kpi"><span>@Model.FeeLabel</span><strong>@Peso(Model.PlatformFees)</strong></div>
-                <div class="kpi"><span>Provider Earnings</span><strong>@Peso(Model.ProviderEarnings)</strong></div>
-                <div class="kpi"><span>Paid Bookings · Avg Value</span><strong>@N(Model.PaidBookings) · @Peso(Model.AverageBookingValue)</strong></div>
+                @{
+                    Kpi("Total Revenue", Peso(Model.TotalRevenue), Model.RevenueChange, highlight: true);
+                    Kpi(Model.FeeLabel, Peso(Model.PlatformFees), Model.PlatformFeesChange);
+                    Kpi("Provider Earnings", Peso(Model.ProviderEarnings), Model.ProviderEarningsChange);
+                    Kpi("Paid Bookings · Avg Value", $"{N(Model.PaidBookings)} · {Peso(Model.AverageBookingValue)}", Model.PaidBookingsChange);
+                }
+            </div>
+
+            <h2>Bookings &amp; Customers</h2>
+            <div class="kpis">
+                @{
+                    Kpi("Total Bookings", N(Model.TotalBookings), Model.TotalBookingsChange);
+                    Kpi("Completion Rate", Pct(Model.CompletionRatePercent), Model.CompletionRateChange);
+                    Kpi("Cancellation Rate", Pct(Model.CancellationRatePercent), Model.CancellationRateChange);
+                    Kpi("New Customers", N(Model.NewCustomers), Model.NewCustomersChange);
+                }
             </div>
 
             <h2>In-Demand Services (Top 5 Categories)</h2>
@@ -185,7 +293,33 @@
                 </table>
             }
 
+            <h2>Top 5 Providers</h2>
+            @if (Model.TopProviders.Count == 0)
+            {
+                <p class="empty">No provider had a booking in @Model.MonthLabel.</p>
+            }
+            else
+            {
+                <table class="short">
+                    <thead><tr><th>#</th><th>Provider</th><th class="num">Bookings</th><th class="num">Completed</th><th class="num">Paid revenue</th><th class="num">Rating</th></tr></thead>
+                    <tbody>
+                        @foreach (var tp in Model.TopProviders)
+                        {
+                            <tr>
+                                <td>@tp.Rank</td>
+                                <td>@tp.Name@if (tp.Business is not null) {<span class="sub2">@tp.Business</span>}</td>
+                                <td class="num">@N(tp.Bookings)</td>
+                                <td class="num">@N(tp.Completed)</td>
+                                <td class="num">@Peso(tp.PaidRevenue)</td>
+                                <td class="num rating">@(tp.ReviewCount > 0 && tp.AvgRating is decimal r ? $"★ {r.ToString("0.0", inv)} ({N(tp.ReviewCount)})" : "No reviews yet")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+
             <h2>Revenue — Last 6 Months</h2>
+            RevenueChart();
             <table class="short">
                 <thead><tr><th>Month</th><th class="num">Paid bookings</th><th class="num">Revenue</th><th class="barcell"></th></tr></thead>
                 <tbody>
@@ -232,9 +366,10 @@
                         <tfoot>
                             <tr><th>Total</th><th class="num">@N(Model.TotalBookings)</th></tr>
                             <tr><th>Completion Rate</th><th class="num">@Model.CompletionRatePercent.ToString("0.#", inv)%</th></tr>
+                            <tr><th>Cancellation Rate</th><th class="num">@Model.CancellationRatePercent.ToString("0.#", inv)%</th></tr>
                         </tfoot>
                     </table>
-                    <p class="empty">Completion rate = completed ÷ finished bookings (completed, cancelled or rejected).</p>
+                    <p class="empty">Completion and cancellation rates = completed (or cancelled) ÷ finished bookings (completed, cancelled or rejected).</p>
                 </section>
 
                 <section>
@@ -321,6 +456,77 @@
             </section>
         }
 
+        void TotalCell(ReportMatrixCell t)
+        {
+            if (t.Count == 0) { <span class="z">–</span> }
+            else { <span class="c">@N(t.Count)</span><span class="r">@Peso(t.Revenue)</span> }
+        }
+
+        void MatrixPart()
+        {
+            <!-- ============ Matrix: cross-tables (v2.16 report enhancements) ============ -->
+            <p class="legend">
+                Each cell: the count on top and the paid revenue under it, with a total for every row and column.
+                Shading: <span class="sw h1"></span><span class="sw h2"></span><span class="sw h3"></span><span class="sw h4"></span>
+                fewer → more (each table against its own biggest cell).
+            </p>
+            @foreach (var mx in Model.Matrices)
+            {
+                <section class="matrix-block">
+                    <h2>@mx.Title</h2>
+                    <p class="mx-sub">@mx.Subtitle</p>
+                    @if (mx.GrandTotal.Count == 0)
+                    {
+                        <p class="empty">Nothing was booked in this period.</p>
+                    }
+                    else
+                    {
+                        var totals = mx.ColumnTotals;
+                        <table class="matrix">
+                            <thead>
+                                <tr>
+                                    <th>@mx.RowHeader</th>
+                                    @for (var i = 0; i < mx.Columns.Count; i++)
+                                    {
+                                        <th>@mx.Columns[i]@if (i < mx.ColumnSubs.Count && mx.ColumnSubs[i] is string sub) {<span class="t">@sub</span>}</th>
+                                    }
+                                    <th class="tot">Total</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var row in mx.Rows)
+                                {
+                                    <tr>
+                                        <th scope="row">@row.Label@if (row.Sub is not null) {<span class="sub2">@row.Sub</span>}</th>
+                                        @for (var i = 0; i < row.Cells.Count; i++)
+                                        {
+                                            var cell = row.Cells[i];
+                                            var shade = mx.Shade(cell);
+                                            <td class="cell@(shade > 0 ? " h" + shade : "")" title="@row.Label · @mx.Columns[i]: @N(cell.Count) @mx.CountWord, @Peso(cell.Revenue) paid">
+                                                @if (cell.Count == 0) { <span class="z">–</span> }
+                                                else { <span class="c">@N(cell.Count)</span><span class="r">@Peso(cell.Revenue)</span> }
+                                            </td>
+                                        }
+                                        <td class="cell tot">@{ TotalCell(row.Total); }</td>
+                                    </tr>
+                                }
+                            </tbody>
+                            <tfoot>
+                                <tr>
+                                    <th>Total</th>
+                                    @foreach (var t in totals)
+                                    {
+                                        <td class="cell tot">@{ TotalCell(t); }</td>
+                                    }
+                                    <td class="cell tot"><span class="c">@N(mx.GrandTotal.Count)</span><span class="r">@Peso(mx.GrandTotal.Revenue)</span></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    }
+                </section>
+            }
+        }
+
         // how the numbers are counted, and the footer: once, at the end of the last part
         void NoteAndFooter()
         {
@@ -330,7 +536,15 @@
                 (setting <em>Reports:PlatformFeePercent</em>); provider earnings are revenue minus platform fees.
                 @if (showDashboard)
                 {
-                    <text>"Times booked" counts every service in a booking, whatever its status.</text>
+                    <text>"Times booked" counts every service in a booking, whatever its status. "vs @Model.PreviousMonthShort" compares with
+                    @Model.PreviousMonthLabel (rates in percentage points). Completion and cancellation rates are out of the finished bookings
+                    (completed, cancelled or rejected). Top providers: most bookings (every status), then most paid revenue; the rating is the
+                    provider's overall rating.</text>
+                }
+                @if (showMatrix)
+                {
+                    <text>Matrices: category tables count each booked service (a booking can have services in several categories) and its price;
+                    the others count bookings and their total fee. Revenue is always from paid bookings.</text>
                 }
                 @if (showDetails)
                 {
@@ -364,6 +578,13 @@
         <main class="page wide">
             @{ DocHeader("Details"); DetailsPart(); }
             @if (parts.Last() == "Details") { NoteAndFooter(); }
+        </main>
+    }
+    @if (showMatrix)
+    {
+        <main class="page wide">
+            @{ DocHeader("Matrix"); MatrixPart(); }
+            @if (parts.Last() == "Matrix") { NoteAndFooter(); }
         </main>
     }
 

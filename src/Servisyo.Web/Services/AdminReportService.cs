@@ -11,7 +11,7 @@ public record AdminReportResult(bool Allowed, AdminReportViewModel? Report);
 public interface IAdminReportService
 {
     /// The monthly report for one month ("2026-10"; empty = this month, Cebu time) and one type ("dashboard" - the
-    /// default -, "summary", "details" or "all" = the three together). Active administrators only.
+    /// default -, "summary", "details", "matrix" or "all" = every part together). Active administrators only.
     Task<AdminReportResult> GetMonthlyAsync(int adminUserId, string? month, string? type = null, CancellationToken ct = default);
 }
 
@@ -22,7 +22,9 @@ public interface IAdminReportService
 ///    commission yet, so this is an ESTIMATE; provider earnings = revenue - platform fee;
 ///  - "in demand" = how many times a category's services were booked in the month (every status);
 ///  - Details (database v2.15 request): every booking of the month with its payment, and the 10% (setting) platform fee of
-///    a PAID booking; every account registered in the month, in Cebu time. Nothing is stored: all of it is worked out here.
+///    a PAID booking; every account registered in the month, in Cebu time;
+///  - v2.16 report enhancements: last month's figures for "vs last month", the month's busiest providers, and the Matrix
+///    report (ReportMatrices). Nothing is stored: all of it is worked out here.
 public class AdminReportService : IAdminReportService
 {
     public const decimal DefaultPlatformFeePercent = 10m;
@@ -60,22 +62,15 @@ public class AdminReportService : IAdminReportService
         var reportType = ReportTypes.Parse(type);
         var next = first.AddMonths(1);
 
-        var inMonth = _db.Bookings.AsNoTracking().Where(b => b.BookingDate >= first && b.BookingDate < next);
-
-        // ---- sales
-        var paid = inMonth.Where(b => b.PaymentStatus == PaymentStatuses.Paid);
-        var revenue = await paid.SumAsync(b => (decimal?)b.TotalFee, ct) ?? 0m;
-        var paidCount = await paid.CountAsync(ct);
-        var fees = Math.Round(revenue * _feePercent / 100m, 2, MidpointRounding.AwayFromZero);
+        // ---- the month, and the month before it (v2.16 report enhancements: "vs last month" on the Dashboard cards)
+        var current = await PeriodAsync(first, next, ct);
+        var previousFirst = first.AddMonths(-1);
+        var figures = Figures(current);
+        var previousFigures = Figures(await PeriodAsync(previousFirst, first, ct));
 
         // ---- bookings by status
-        var statusRows = await inMonth.GroupBy(b => b.Status).Select(g => new { Status = g.Key, Count = g.Count() }).ToListAsync(ct);
-        int CountOf(string s) => statusRows.Where(r => r.Status == s).Sum(r => r.Count);
-        var completed = CountOf(BookingStatuses.Completed);
-        var cancelled = CountOf(BookingStatuses.Cancelled);
-        var rejected = CountOf(BookingStatuses.Rejected);
-        var finished = completed + cancelled + rejected;
-        var order = new[] { BookingStatuses.Pending, BookingStatuses.Accepted, BookingStatuses.InProgress, BookingStatuses.Completed, BookingStatuses.Cancelled, BookingStatuses.Rejected };
+        int CountOf(string s) => current.ByStatus.GetValueOrDefault(s);
+        var order = ReportMatrices.StatusOrder;
 
         // ---- top 5 categories
         var categoryRows = await _db.BookingServices.AsNoTracking()
@@ -95,9 +90,6 @@ public class AdminReportService : IAdminReportService
         var activeCustomers = await _db.Customers.CountAsync(c => c.User.AccountStatus == AccountStatuses.Active, ct);
         var activeProviders = await _db.Providers.CountAsync(p => p.ApprovalStatus == ApprovalStatuses.Approved && p.User.AccountStatus == AccountStatuses.Active, ct);
         var pending = await _db.Providers.CountAsync(p => p.ApprovalStatus == ApprovalStatuses.Pending, ct);
-        var newCustomers = await _db.Users.CountAsync(u => u.Role == Roles.Customer && u.CreatedAt >= monthStartUtc && u.CreatedAt < monthEndUtc, ct);
-        var newProviders = await _db.Users.CountAsync(u => u.Role == Roles.ServiceProvider && u.CreatedAt >= monthStartUtc && u.CreatedAt < monthEndUtc, ct);
-        var newAdmins = await _db.Users.CountAsync(u => u.Role == Roles.Administrator && u.CreatedAt >= monthStartUtc && u.CreatedAt < monthEndUtc, ct);
 
         // ---- last 6 months (oldest first, ending with the chosen month)
         var trend = new List<ReportMonthRevenue>();
@@ -117,27 +109,48 @@ public class AdminReportService : IAdminReportService
             MonthLabel = first.ToString("MMMM yyyy", En),
             GeneratedText = nowCebu.ToString("MMM d, yyyy h:mm tt", En) + " (Cebu time)",
             GeneratedBy = $"{admin.FirstName} {admin.LastName}".Trim(),
-            TotalRevenue = revenue,
+            TotalRevenue = figures.Revenue,
             PlatformFeePercent = _feePercent,
-            PlatformFees = fees,
-            ProviderEarnings = revenue - fees,
-            PaidBookings = paidCount,
-            AverageBookingValue = paidCount == 0 ? 0 : Math.Round(revenue / paidCount, 2),
-            TotalBookings = statusRows.Sum(r => r.Count),
-            Completed = completed,
-            Cancelled = cancelled,
-            Rejected = rejected,
-            CompletionRatePercent = finished == 0 ? 0 : Math.Round(completed * 100m / finished, 1),
+            PlatformFees = figures.PlatformFees,
+            ProviderEarnings = figures.ProviderEarnings,
+            PaidBookings = figures.PaidBookings,
+            AverageBookingValue = figures.AverageBookingValue,
+            TotalBookings = figures.TotalBookings,
+            Completed = CountOf(BookingStatuses.Completed),
+            Cancelled = CountOf(BookingStatuses.Cancelled),
+            Rejected = CountOf(BookingStatuses.Rejected),
+            CompletionRatePercent = figures.CompletionRatePercent,
+            CancellationRatePercent = figures.CancellationRatePercent,
             ByStatus = order.Select(s => new ReportStatusCount(s, CountOf(s))).ToList(),
             TopCategories = top,
             ActiveCustomers = activeCustomers,
             ActiveProviders = activeProviders,
             PendingApplications = pending,
-            NewCustomers = newCustomers,
-            NewProviders = newProviders,
-            NewAdmins = newAdmins,
-            Trend = trend
+            NewCustomers = current.NewCustomers,
+            NewProviders = current.NewProviders,
+            NewAdmins = current.NewAdmins,
+            Trend = trend,
+            PreviousMonthShort = previousFirst.ToString("MMM", En),
+            PreviousMonthLabel = previousFirst.ToString("MMMM yyyy", En),
+            Previous = previousFigures
         };
+
+        // ---- v2.16 report enhancements: the month's busiest providers, and (Matrix, All) the four matrices
+        var months = Enumerable.Range(0, 6).Select(i => first.AddMonths(i - 5)).ToList();
+        var bookingRows = await BookingRowsAsync(months[0], next, ct);
+        var monthRows = bookingRows.Where(b => b.Date >= first).ToList();
+        vm.TopProviders = ReportMatrices.TopProviders(monthRows);
+        if (ReportTypes.ShowsMatrix(reportType))
+        {
+            var lines = await LineRowsAsync(months[0], next, ct);
+            vm.Matrices = new[]
+            {
+                ReportMatrices.CategoryByMonth(lines, months),
+                ReportMatrices.CategoryByStatus(lines.Where(l => l.Date >= first), vm.MonthLabel),
+                ReportMatrices.DayByTime(monthRows, vm.MonthLabel),
+                ReportMatrices.ProviderByMonth(bookingRows, months)
+            };
+        }
 
         if (ReportTypes.ShowsDetails(reportType))          // Details, and All (v2.16)
         {
@@ -145,6 +158,74 @@ public class AdminReportService : IAdminReportService
             vm.Registrations = await RegistrationsAsync(monthStartUtc, monthEndUtc, ct);
         }
         return new(true, vm);
+    }
+
+    // ------------------------------------------------------------------ one month's headline figures
+
+    /// The counts of one month (Cebu calendar): revenue and number of PAID bookings, bookings per status, new accounts.
+    private sealed record PeriodCounts(decimal Revenue, int PaidBookings, IReadOnlyDictionary<string, int> ByStatus,
+        int NewCustomers, int NewProviders, int NewAdmins);
+
+    private async Task<PeriodCounts> PeriodAsync(DateOnly first, DateOnly next, CancellationToken ct)
+    {
+        var inMonth = _db.Bookings.AsNoTracking().Where(b => b.BookingDate >= first && b.BookingDate < next);
+        var paid = inMonth.Where(b => b.PaymentStatus == PaymentStatuses.Paid);
+        var revenue = await paid.SumAsync(b => (decimal?)b.TotalFee, ct) ?? 0m;
+        var paidCount = await paid.CountAsync(ct);
+        var statusRows = await inMonth.GroupBy(b => b.Status).Select(g => new { Status = g.Key, Count = g.Count() }).ToListAsync(ct);
+
+        var startUtc = first.ToDateTime(TimeOnly.MinValue) - Manila;     // the Cebu month in UTC (CREATED_AT is UTC)
+        var endUtc = next.ToDateTime(TimeOnly.MinValue) - Manila;
+        var joined = _db.Users.AsNoTracking().Where(u => u.CreatedAt >= startUtc && u.CreatedAt < endUtc);
+        return new PeriodCounts(revenue, paidCount,
+            statusRows.GroupBy(r => r.Status).ToDictionary(g => g.Key, g => g.Sum(r => r.Count)),
+            await joined.CountAsync(u => u.Role == Roles.Customer, ct),
+            await joined.CountAsync(u => u.Role == Roles.ServiceProvider, ct),
+            await joined.CountAsync(u => u.Role == Roles.Administrator, ct));
+    }
+
+    /// Fees, earnings, average and rates from the counts. Completion and cancellation rates share one base: the finished
+    /// bookings (completed, cancelled or rejected), so completion + cancellation + rejection = 100%.
+    private ReportPeriodFigures Figures(PeriodCounts c)
+    {
+        var fees = Math.Round(c.Revenue * _feePercent / 100m, 2, MidpointRounding.AwayFromZero);
+        int Of(string s) => c.ByStatus.GetValueOrDefault(s);
+        var completed = Of(BookingStatuses.Completed);
+        var cancelled = Of(BookingStatuses.Cancelled);
+        var finished = completed + cancelled + Of(BookingStatuses.Rejected);
+        return new ReportPeriodFigures(
+            c.Revenue, fees, c.Revenue - fees, c.PaidBookings,
+            c.PaidBookings == 0 ? 0 : Math.Round(c.Revenue / c.PaidBookings, 2),
+            c.ByStatus.Values.Sum(),
+            finished == 0 ? 0 : Math.Round(completed * 100m / finished, 1),
+            finished == 0 ? 0 : Math.Round(cancelled * 100m / finished, 1),
+            c.NewCustomers);
+    }
+
+    // ------------------------------------------------------------------ rows for the top providers and the matrices
+
+    private async Task<List<ReportBookingRow>> BookingRowsAsync(DateOnly from, DateOnly next, CancellationToken ct)
+    {
+        var rows = await _db.Bookings.AsNoTracking()
+            .Where(b => b.BookingDate >= from && b.BookingDate < next)
+            .Select(b => new
+            {
+                b.BookingId, b.BookingDate, b.BookingTime, b.Status, b.PaymentStatus, b.TotalFee, b.ProviderId,
+                b.Provider.User.FirstName, b.Provider.User.LastName, b.Provider.BusinessName, b.Provider.AvgRating, b.Provider.ReviewCount
+            })
+            .ToListAsync(ct);
+        return rows.Select(r => new ReportBookingRow(r.BookingId, r.BookingDate, r.BookingTime, r.Status, r.PaymentStatus, r.TotalFee,
+            r.ProviderId, $"{r.FirstName} {r.LastName}".Trim(), string.IsNullOrWhiteSpace(r.BusinessName) ? null : r.BusinessName,
+            r.AvgRating, r.ReviewCount)).ToList();
+    }
+
+    private async Task<List<ReportLineRow>> LineRowsAsync(DateOnly from, DateOnly next, CancellationToken ct)
+    {
+        var rows = await _db.BookingServices.AsNoTracking()
+            .Where(bs => bs.Booking.BookingDate >= from && bs.Booking.BookingDate < next)
+            .Select(bs => new { bs.Booking.BookingDate, bs.Booking.Status, bs.Booking.PaymentStatus, bs.Service.Category.CategoryName, bs.PriceSnapshot })
+            .ToListAsync(ct);
+        return rows.Select(r => new ReportLineRow(r.BookingDate, r.Status, r.PaymentStatus, r.CategoryName, r.PriceSnapshot)).ToList();
     }
 
     // ------------------------------------------------------------------ the Month list
