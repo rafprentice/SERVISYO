@@ -1,5 +1,5 @@
 /* Provider > Availability: switches, the 1-hour break, "Copy Mon -> Weekdays", the settings, and the
-   "Request Day Off" dialog (database v2.7: 1 to 7 days, from tomorrow, this year, one provider per date).
+   "Request Day Off" dialog (database v2.7: 1 to 7 days, from tomorrow up to 3 months ahead, one provider per date).
    Everything is only a convenience: the server checks every value again
    (BreakRules and UnavailableDateRules in ProviderAvailabilityViewModels.cs). */
 (function () {
@@ -257,7 +257,7 @@
         if (end < start) return "The last day off cannot be before the first day.";
         if (start < today) return dateLabel(start) + " is in the past. Choose tomorrow or a later date.";
         if (start === today) return sameDayMessage;
-        if (end > lastDay) return dateLabel(end) + " is not in " + lastDay.slice(0, 4) + ". You can only request days off until December 31, " + lastDay.slice(0, 4) + ".";
+        if (end > lastDay) return dateLabel(end) + " is more than 3 months ahead. You can request days off up to " + dateLabel(lastDay) + ".";
         if (daysBetween(start, end) + 1 > maxDays) return maxDaysMessage;
         var taken = takenDays();
         for (var d = start; d <= end; d = addDays(d, 1)) {
@@ -272,7 +272,7 @@
 
     function refresh(show) {
         var start = startBox.value, end = endBox.value || start;
-        // the end date can be at most 6 days after the start (7 days in all), and not after December 31
+        // the end date can be at most 6 days after the start (7 days in all), and not after the last allowed day (3 months ahead)
         endBox.min = start || dayOff.getAttribute("data-first");
         endBox.max = start && addDays(start, maxDays - 1) < lastDay ? addDays(start, maxDays - 1) : lastDay;
 
@@ -283,7 +283,7 @@
         if (show) {
             problem.textContent = text;
             problem.hidden = !text;
-            // the box to fix: the end date for "too many days", "before the start" or "after December 31", otherwise the start
+            // the box to fix: the end date for "too many days", "before the start" or "too far ahead", otherwise the start
             var endIsWrong = !!text && !!endBox.value && (text === maxDaysMessage || endBox.value < start || endBox.value > lastDay);
             markInvalid(startBox, !!text && !endIsWrong);
             markInvalid(endBox, endIsWrong);

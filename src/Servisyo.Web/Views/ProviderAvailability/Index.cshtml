@@ -182,7 +182,7 @@
     <div class="sv-panel__head">
         <div>
             <h2 id="av-dates-title" class="sv-panel__title">Unavailable Dates</h2>
-            <p class="sv-av__hint">Request the days you are not available, at least 1 day in advance (no same-day requests), until Dec 31, @Model.Today.Year: up to @UnavailableDateRules.MaxDaysPerRequest days in a row per request. An administrator approves or rejects each request; until it is approved, customers can still book you on those days. Only one provider can be off on any day (first come, first served), and days with an active booking cannot be requested. For an emergency today, contact an administrator. The list starts empty again every January 1.</p>
+            <p class="sv-av__hint">Request the days you are not available, at least 1 day in advance (no same-day requests) and up to @UnavailableDateRules.MonthsAhead months ahead (until @DayOffFormat.Date(Model.LastDate)): up to @UnavailableDateRules.MaxDaysPerRequest days in a row per request. An administrator approves or rejects each request; until it is approved, customers can still book you on those days. Only one provider can be off on any day (first come, first served), and days with an active booking cannot be requested. For an emergency today, contact an administrator. Past days off are cleared every January 1.</p>
         </div>
         <button type="button" class="sv-btn sv-btn--soft sv-btn--xs" id="sv-av-request" aria-haspopup="dialog"
                 aria-disabled="@(Model.HasPendingRequest ? "true" : null)">Request Day Off</button>
@@ -259,7 +259,7 @@
           data-max-days-message="@UnavailableDateRules.MaxDaysMessage" data-same-day-message="@UnavailableDateRules.SameDayAdvice"
           data-taken="@(string.Join(",", Model.TakenDates.Select(x => x.ToString("yyyy-MM-dd", inv))))" data-taken-message="@UnavailableDateRules.TakenMessage">
         <h2 id="sv-av-dayoff-title" class="sv-dialog__title">Request Day Off</h2>
-        <p class="sv-dialog__text">Up to @UnavailableDateRules.MaxDaysPerRequest days in a row, from tomorrow until Dec 31, @Model.Today.Year. An administrator approves or rejects it.</p>
+        <p class="sv-dialog__text">Up to @UnavailableDateRules.MaxDaysPerRequest days in a row, from tomorrow until @DayOffFormat.Date(Model.LastDate) (@UnavailableDateRules.MonthsAhead months ahead). An administrator approves or rejects it.</p>
 
         <div class="sv-av__dofields">
             <label class="sv-av__dofield">

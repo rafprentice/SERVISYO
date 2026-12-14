@@ -32,12 +32,12 @@ public class ProviderDetailsViewModel
     /// Only the buttons that make sense for the account's CURRENT status.
     public IReadOnlyList<UserActionInfo> Actions { get; set; } = Array.Empty<UserActionInfo>();
 
-    /// The provider's days off from today to December 31: their requests (Pending ones first need an answer) and
+    /// The provider's days off from today up to 3 months ahead: their requests (Pending ones first need an answer) and
     /// single days (older days off, or extra days an administrator gave).
     public IReadOnlyList<ProviderDayOffLine> DaysOff { get; set; } = Array.Empty<ProviderDayOffLine>();
     public int PendingRequests => DaysOff.Count(d => d.IsPending);
 
-    /// "Approve an extra day off" is offered for approved providers; the date box allows today to December 31.
+    /// "Approve an extra day off" is offered for approved providers; the date box allows today up to 3 months ahead.
     public bool CanApproveDayOff { get; set; }
     public string DayOffMin { get; set; } = string.Empty;    // "2026-11-11"
     public string DayOffMax { get; set; } = string.Empty;    // "2026-12-31"

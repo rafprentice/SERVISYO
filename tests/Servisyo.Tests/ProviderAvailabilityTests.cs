@@ -522,6 +522,25 @@ public class ProviderAvailabilityServiceTests
     // ------------------------------------------- the yearly reset
 
     [Fact]
+    public async Task TheYearlyReset_KeepsNewYearDays_RequestedInDecember()
+    {
+        var (_, db) = Create();
+        var p = await AddProviderAsync(db);
+        var request = new ProviderDayOffRequest { ProviderId = p.ProviderId, Status = DayOffStatuses.Approved, RequestedAt = new DateTime(2026, 12, 14, 2, 0, 0, DateTimeKind.Utc),
+                                                 DecidedBy = AdminAction.ForProvider(p.UserId, ProviderManagementService.DayOffApprovedActionType, p.ProviderId, "Dec 31, 2026 to Jan 2, 2027") };
+        db.DayOffRequests.Add(request);
+        await db.SaveChangesAsync();
+        foreach (var d in new[] { new DateOnly(2026, 12, 31), new DateOnly(2027, 1, 1), new DateOnly(2027, 1, 2) })
+            db.ProviderUnavailableDates.Add(new ProviderUnavailableDate { ProviderId = p.ProviderId, UnavailableDate = d, RequestId = request.RequestId });
+        await db.SaveChangesAsync();
+
+        Assert.Equal(1, await UnavailableDatesResetService.DeleteLastYearsDatesAsync(db, new DateOnly(2027, 1, 1)));   // only Dec 31
+        Assert.Equal(new[] { new DateOnly(2027, 1, 1), new DateOnly(2027, 1, 2) },
+                     await db.ProviderUnavailableDates.OrderBy(x => x.UnavailableDate).Select(x => x.UnavailableDate).ToListAsync());
+        Assert.Equal(1, await db.DayOffRequests.CountAsync());                    // the request still has days, so it stays
+    }
+
+    [Fact]
     public async Task TheYearlyReset_DeletesOnlyLastYearsDates_AndTheRequestsLeftWithoutDays()
     {
         var (_, db) = Create();

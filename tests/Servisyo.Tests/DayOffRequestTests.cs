@@ -10,7 +10,7 @@ using Xunit;
 namespace Servisyo.Tests;
 
 /// Database v2.7: providers REQUEST days off and an administrator approves or rejects them.
-///   - 1 to 7 days in a row ("Maximum Day Off is 1 week or 7 days"), from tomorrow to December 31, no 5-a-month limit;
+///   - 1 to 7 days in a row ("Maximum Day Off is 1 week or 7 days"), from tomorrow up to 3 months ahead (was: to December 31), no 5-a-month limit;
 ///   - a Pending request holds its dates (one provider per date) but does not stop bookings; Approved does;
 ///   - Rejected gives the dates back; every answer is an ADMIN_ACTIONS row the request points to.
 public class DayOffRequestTests
@@ -141,8 +141,8 @@ public class DayOffRequestTests
     [InlineData("2026-10-14", null, "Oct 14, 2026: Same-day unavailable date selection is not permitted. Unavailable dates must be marked at least 1 day in advance.")]
     [InlineData("2026-10-13", null, "Oct 13, 2026 is in the past. Choose tomorrow or a later date.")]
     [InlineData("2026-11-20", "2026-11-19", "The last day off cannot be before the first day.")]
-    [InlineData("2026-12-30", "2027-01-02", "Jan 2, 2027 is not in 2026. You can only request days off until December 31, 2026.")]
-    [InlineData("2027-01-04", null, "Jan 4, 2027 is not in 2026. You can only request days off until December 31, 2026.")]
+    [InlineData("2027-01-10", "2027-01-15", "Jan 15, 2027 is more than 3 months ahead. You can request days off up to Jan 14, 2027.")]
+    [InlineData("2027-01-20", null, "Jan 20, 2027 is more than 3 months ahead. You can request days off up to Jan 14, 2027.")]
     [InlineData("2026-11-01", "2026-12-31", "Maximum Day Off is 1 week or 7 days")]
     public async Task BadDates_AreRefused_AndNothingIsSaved(string first, string? last, string expected)
     {
@@ -167,16 +167,35 @@ public class DayOffRequestTests
     }
 
     [Fact]
-    public async Task Tomorrow_IsTheFirstDay_AndDec31_TheLast()
+    public async Task Tomorrow_IsTheFirstDay_And3MonthsAhead_TheLast()
     {
         var w = await WorldAsync();
         var page = (await w.Schedule.GetAsync(w.Vince.UserId)).Page!;
         Assert.Equal(Oct(15), page.FirstDate);
-        Assert.Equal(new DateOnly(2026, 12, 31), page.LastDate);
+        Assert.Equal(new DateOnly(2027, 1, 14), page.LastDate);                 // Oct 14 + 3 months
 
         Assert.True((await AskAsync(w, Oct(15))).Done);
         await w.Admin.DecideDayOffRequestAsync(w.AdminUser.UserId, w.Vince.ProviderId, await OnlyRequestIdAsync(w), true);
-        Assert.True((await AskAsync(w, new DateOnly(2026, 12, 25), new DateOnly(2026, 12, 31))).Done);
+        Assert.True((await AskAsync(w, new DateOnly(2027, 1, 8), new DateOnly(2027, 1, 14))).Done);   // the last 7 allowed days
+    }
+
+    [Fact]
+    public async Task ARequest_CanCrossTheNewYear()
+    {
+        var w = await WorldAsync();
+        var r = await AskAsync(w, new DateOnly(2026, 12, 30), new DateOnly(2027, 1, 2));
+        Assert.True(r.Done, string.Join(" | ", r.Errors));
+        Assert.Equal(4, await w.Db.ProviderUnavailableDates.CountAsync());
+    }
+
+    [Theory]
+    [InlineData(2026, 10, 14, 2027, 1, 14)]
+    [InlineData(2026, 11, 30, 2027, 2, 28)]          // no Feb 30: the last day of February
+    [InlineData(2026, 12, 14, 2027, 3, 14)]
+    public void TheLastDay_IsThreeMonthsFromToday(int y, int m, int d, int ly, int lm, int ld)
+    {
+        Assert.Equal(new DateOnly(ly, lm, ld), UnavailableDateRules.LastAllowed(new DateOnly(y, m, d)));
+        Assert.Equal(3, UnavailableDateRules.MonthsAhead);
     }
 
     [Fact]

@@ -94,7 +94,7 @@
         @* Database v2.7: fetched again by admin-approval.js when this provider's days off change (pushed by SignalR) *@
         <div data-sv-dayoff-live="true" data-provider-id="@Model.ProviderId"
              data-refresh-url="@Url.Action("Details", "AdminProviders", new { providerId = Model.ProviderId, status = Model.ReturnStatus == ProviderStatuses.All ? null : Model.ReturnStatus, page = Model.ReturnPage, partial = true })">
-            <h3 class="sv-pd__h">Days Off (until Dec 31)
+            <h3 class="sv-pd__h">Days Off (next @UnavailableDateRules.MonthsAhead months)
                 @if (Model.PendingRequests > 0)
                 {
                     <span class="sv-tag sv-tag--pending">@Model.PendingRequests waiting for you</span>

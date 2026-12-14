@@ -15,7 +15,7 @@ public interface IProviderAvailabilityService
     /// Validates and saves weekly hours, breaks and booking settings in one save. (Days off have their own requests.)
     Task<AvailabilitySaveResult> SaveAsync(int userId, AvailabilityForm form, CancellationToken ct = default);
 
-    /// "Request Day Off" (database v2.7): 1 to 7 days in a row from tomorrow to December 31, saved as a Pending request
+    /// "Request Day Off" (database v2.7): 1 to 7 days in a row from tomorrow up to 3 months ahead, saved as a Pending request
     /// whose days hold the dates (one provider per date) without stopping bookings until an administrator approves.
     Task<DayOffResult> RequestDayOffAsync(int userId, DayOffRequestForm form, CancellationToken ct = default);
 
@@ -250,7 +250,7 @@ public class ProviderAvailabilityService : IProviderAvailabilityService
         else if (first == today)
             errors.Add($"{firstLabel}: {UnavailableDateRules.SameDayMessage} Unavailable dates must be marked at least 1 day in advance.");
         else if (last > UnavailableDateRules.LastAllowed(today))
-            errors.Add($"{DayOffFormat.Date(last)} is not in {today.Year}. You can only request days off until December 31, {today.Year}.");
+            errors.Add(UnavailableDateRules.TooFarMessage(last, today));
         else if (last.DayNumber - first.DayNumber + 1 > UnavailableDateRules.MaxDaysPerRequest)
             errors.Add(UnavailableDateRules.MaxDaysMessage);
         if (reason is { Length: > MaxReasonLength })

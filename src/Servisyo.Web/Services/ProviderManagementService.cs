@@ -279,7 +279,7 @@ public class ProviderManagementService : IProviderManagementService
             return new(ExtraDayOffOutcome.NotAllowed, "You don't have permission to do that.");
         }
 
-        // 2. The form: a reason (it is an exception, so it is always explained) and a day from today to December 31.
+        // 2. The form: a reason (it is an exception, so it is always explained) and a day from today up to 3 months ahead.
         var cleanReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
         if (cleanReason is null)
             return new(ExtraDayOffOutcome.Invalid, "Please give the reason for the extra day off (for example: sick, family emergency).");
@@ -294,7 +294,7 @@ public class ProviderManagementService : IProviderManagementService
         if (day < today)
             return new(ExtraDayOffOutcome.Invalid, $"{label} is in the past. Choose today or a later date.");
         if (day > UnavailableDateRules.LastAllowed(today))
-            return new(ExtraDayOffOutcome.Invalid, $"{label} is not in {today.Year}. Extra days off can only be approved until December 31, {today.Year}.");
+            return new(ExtraDayOffOutcome.Invalid, UnavailableDateRules.TooFarForAdminMessage(day, today));
 
         // Serializable: the checks below and the save are ONE step, so a customer cannot book that day in between.
         var relational = _db.Database.IsRelational();

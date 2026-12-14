@@ -169,7 +169,7 @@ public class ProviderExtraDayOffTests
     [Theory]
     [InlineData(null, "Sick", "Please choose the day off.")]
     [InlineData("2026-10-13", "Sick", "Oct 13, 2026 is in the past.")]
-    [InlineData("2027-01-04", "Sick", "Jan 4, 2027 is not in 2026.")]
+    [InlineData("2027-01-15", "Sick", "Jan 15, 2027 is more than 3 months ahead. Extra days off can be approved up to Jan 14, 2027.")]
     [InlineData("2026-11-20", null, "Please give the reason")]
     [InlineData("2026-11-20", "   ", "Please give the reason")]
     public async Task Approve_BadInput_IsRefused_AndNothingIsSaved(string? date, string? reason, string expected)
@@ -195,10 +195,10 @@ public class ProviderExtraDayOffTests
     }
 
     [Fact]
-    public async Task Approve_Dec31_IsTheLastDay()
+    public async Task Approve_3MonthsAhead_IsTheLastDay()
     {
         var w = await WorldAsync();
-        Assert.Equal(ExtraDayOffOutcome.Success, (await w.Admin.ApproveExtraDayOffAsync(w.AdminUser.UserId, w.Vince.ProviderId, new DateOnly(2026, 12, 31), "Family")).Outcome);
+        Assert.Equal(ExtraDayOffOutcome.Success, (await w.Admin.ApproveExtraDayOffAsync(w.AdminUser.UserId, w.Vince.ProviderId, new DateOnly(2027, 1, 14), "Family")).Outcome);
     }
 
     [Fact]
@@ -241,7 +241,7 @@ public class ProviderExtraDayOffTests
         Assert.NotNull(d.DaysOff[2].RequestId);
         Assert.True(d.CanApproveDayOff);
         Assert.Equal("2026-10-14", d.DayOffMin);
-        Assert.Equal("2026-12-31", d.DayOffMax);
+        Assert.Equal("2027-01-14", d.DayOffMax);                       // 3 months after Oct 14 (was: Dec 31)
     }
 
     [Fact]

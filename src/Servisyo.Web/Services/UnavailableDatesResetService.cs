@@ -6,7 +6,8 @@ namespace Servisyo.Web.Services;
 
 /// The yearly reset of the providers' unavailable dates: from January 1 (Philippine time) the dates of the year
 /// before are deleted, and the day-off requests left without days, so every provider starts the new year with an
-/// empty list (UnavailableDateRules only allows dates of the current year, so nothing else is ever deleted).
+/// empty list of past days. Days off already requested in the new year (up to 3 months ahead) are kept: only dates
+/// BEFORE January 1 are deleted.
 ///
 /// It runs when the website starts and then every hour. A website that was asleep on January 1 resets on its first
 /// start after it; running it again changes nothing. Old unavailable dates are not used by anything else

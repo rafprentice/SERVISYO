@@ -58,12 +58,13 @@ public static class BreakRules
 
 /// The day-off rules (database v2.7). A provider REQUESTS days off and an administrator approves or rejects them:
 ///   - 1 to 7 days in a row per request ("Maximum Day Off is 1 week or 7 days");
-///   - from TOMORROW up to December 31 of THIS year (Philippine time) - no same-day requests;
+///   - from TOMORROW up to 3 months ahead (Philippine time; it was "until December 31" before) - no same-day requests;
 ///   - only ONE provider can be off on any date: a Pending request already holds its dates (first come, first served);
 ///   - a day with an active booking cannot be requested;
 ///   - one request at a time may wait for an administrator, so nobody can hold many dates with requests;
 ///   - a Pending request does NOT stop bookings; an Approved one does. A Rejected one gives its dates back.
-/// On January 1 last year's days off and requests are deleted (UnavailableDatesResetService).
+/// On January 1 last year's (past) days off and requests are deleted (UnavailableDatesResetService); days already
+/// requested in the new year stay.
 /// (An administrator can still give an extra day off for today: that is the emergency path.)
 public static class UnavailableDateRules
 {
@@ -90,7 +91,19 @@ public static class UnavailableDateRules
     public static string BookedMessage(string dateLabel, int bookingId, string status) =>
         $"{dateLabel}: you already have booking #{bookingId} ({status}) on this day. A day with an active booking cannot be marked unavailable.";
 
-    public static DateOnly LastAllowed(DateOnly today) => new(today.Year, 12, 31);
+    /// How far ahead a day off can be requested (or given by an administrator).
+    public const int MonthsAhead = 3;
+
+    /// The last day that can be requested: 3 months from today ("Oct 14" -> "Jan 14"; "Nov 30" -> "Feb 28").
+    public static DateOnly LastAllowed(DateOnly today) => today.AddMonths(MonthsAhead);
+
+    /// "Jan 15, 2027 is more than 3 months ahead. You can request days off up to Jan 14, 2027."
+    public static string TooFarMessage(DateOnly day, DateOnly today) =>
+        $"{DayOffFormat.Date(day)} is more than {MonthsAhead} months ahead. You can request days off up to {DayOffFormat.Date(LastAllowed(today))}.";
+
+    /// The same for an administrator's extra day off.
+    public static string TooFarForAdminMessage(DateOnly day, DateOnly today) =>
+        $"{DayOffFormat.Date(day)} is more than {MonthsAhead} months ahead. Extra days off can be approved up to {DayOffFormat.Date(LastAllowed(today))}.";
     public static DateOnly FirstOfYear(DateOnly today) => new(today.Year, 1, 1);
 }
 
@@ -177,7 +190,7 @@ public class AvailabilityPageViewModel
 
     public DateOnly Today { get; set; }
 
-    /// The last date that can be requested: December 31 of this year.
+    /// The last date that can be requested: 3 months from today.
     public DateOnly LastDate => UnavailableDateRules.LastAllowed(Today);
 
     /// The first date that can be requested: tomorrow (no same-day requests).
@@ -189,7 +202,7 @@ public class AvailabilityPageViewModel
     /// True while one request waits for an administrator (only one at a time): "Request Day Off" explains why it waits.
     public bool HasPendingRequest { get; set; }
 
-    /// Days from today to December 31 that ANOTHER provider already has off or requested (only one provider per day).
+    /// Days from today to the last date that ANOTHER provider already has off or requested (only one provider per day).
     /// The page uses them to warn right away; the server checks again.
     public IReadOnlyList<DateOnly> TakenDates { get; set; } = Array.Empty<DateOnly>();
 
