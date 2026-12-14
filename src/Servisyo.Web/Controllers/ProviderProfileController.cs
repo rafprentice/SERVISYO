@@ -19,8 +19,11 @@ public class ProviderProfileController : Controller
     private readonly IProviderProfileService _profile;
     private readonly INameChangeRequestService _nameChanges;
 
-    public ProviderProfileController(IProviderProfileService profile, INameChangeRequestService nameChanges)
+    private readonly IProviderLiveUpdates _providerLive;     // customers' pages follow provider changes live
+
+    public ProviderProfileController(IProviderProfileService profile, INameChangeRequestService nameChanges, IProviderLiveUpdates providerLive)
     {
+        _providerLive = providerLive;
         _profile = profile;
         _nameChanges = nameChanges;
     }
@@ -180,6 +183,7 @@ public class ProviderProfileController : Controller
         {
             // the name and email also live in the sign-in cookie (the public pages show the name), so refresh them there
             await RefreshSignInAsync(result.FullName, result.Email);
+            await _providerLive.ChangedByUserAsync(userId, ProviderChange.Profile);
 
             TempData["Flash"] = result.Message;
             TempData["FlashKind"] = "ok";

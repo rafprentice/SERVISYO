@@ -15,7 +15,13 @@ public class ProviderAvailabilityController : Controller
 {
     private readonly IProviderAvailabilityService _availability;
 
-    public ProviderAvailabilityController(IProviderAvailabilityService availability) => _availability = availability;
+    private readonly IProviderLiveUpdates _providerLive;     // customers' pages follow provider changes live
+
+    public ProviderAvailabilityController(IProviderAvailabilityService availability, IProviderLiveUpdates providerLive)
+    {
+        _availability = availability;
+        _providerLive = providerLive;
+    }
 
     [HttpGet("")]
     public async Task<IActionResult> Index(CancellationToken ct)
@@ -53,6 +59,7 @@ public class ProviderAvailabilityController : Controller
 
             if (result.Saved)
             {
+                await _providerLive.ChangedByUserAsync(userId, ProviderChange.Availability);
                 TempData["Flash"] = result.Message;
                 TempData["FlashKind"] = "ok";
                 return RedirectToAction(nameof(Index));          // reload so a refresh does not send the form twice
@@ -121,7 +128,9 @@ public class ProviderAvailabilityController : Controller
     public async Task<IActionResult> RemoveDay(int unavailableId, CancellationToken ct)
     {
         if (!TryGetUserId(out var userId)) return Forbid();
-        return await AfterAsync(await _availability.RemoveDayAsync(userId, unavailableId, ct));
+        var result = await _availability.RemoveDayAsync(userId, unavailableId, ct);
+        if (result.Done) await _providerLive.ChangedByUserAsync(userId, ProviderChange.Availability);   // the date is free again
+        return await AfterAsync(result);
     }
 
     private async Task<IActionResult> AfterAsync(DayOffResult result)

@@ -27,6 +27,12 @@ public class BookingHub : Hub
     /// Sent to every administrator and to that provider.
     public const string NameChangeChangedEvent = "nameChangeChanged";
 
+    /// A provider's public details changed: { providerId, what } with what = "profile" (name, business, phone, address,
+    /// base fee, description, photo), "services", "availability", "status" (approved, suspended, active again...) or
+    /// "rating". Sent to every signed-in page: it says only WHICH provider changed (details every customer may see
+    /// anyway); each page that shows that provider asks the server for its fresh copy.
+    public const string ProviderChangedEvent = "providerChanged";
+
     /// Every signed-in ACTIVE administrator's open pages. The group comes from the sign-in cookie's role,
     /// never from the browser (a browser cannot join a group itself: the hub has no methods for that).
     public const string AdminsGroup = "admins";

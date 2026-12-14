@@ -144,3 +144,34 @@
     // the server sent the page back because something was wrong: show the dialog again right away
     if (dialog.getAttribute("data-open") === "true") openDialog();
 })();
+
+/* Live (My Services): an administrator approved this provider's profile change request, maybe with a new base fee.
+   The lowest price allowed follows the base fee, so the hint under both price boxes and the Add Service box's minimum
+   are fetched again (the server checks the price again on every save anyway). */
+(function () {
+    "use strict";
+    if (!window.fetch || !window.DOMParser || !document.querySelector("[data-sv-basefee-live]")) return;
+
+    document.addEventListener("sv:namechange-changed", function (event) {
+        var data = event.detail || {};
+        if (data.what && data.what !== "approved") return;          // {} = the connection came back: look again
+        fetch(window.location.pathname, { credentials: "same-origin", cache: "no-store", headers: { "X-Requested-With": "fetch" } })
+            .then(function (r) { return r.ok && !r.redirected ? r.text() : null; })
+            .then(function (html) {
+                if (!html) return;
+                var doc = new DOMParser().parseFromString(html, "text/html");
+                document.querySelectorAll("[data-sv-basefee-live][id]").forEach(function (hint) {
+                    var next = doc.getElementById(hint.id);
+                    if (!next || next.textContent === hint.textContent) return;
+                    hint.textContent = next.textContent;
+                    hint.classList.remove("sv-live-flash");
+                    void hint.offsetWidth;
+                    hint.classList.add("sv-live-flash");
+                });
+                var box = document.getElementById("sv-svc-price");
+                var freshBox = doc.getElementById("sv-svc-price");
+                if (box && freshBox) box.min = freshBox.min;
+            })
+            .catch(function () { });
+    });
+})();

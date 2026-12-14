@@ -18,7 +18,13 @@ public class AdminNameChangesController : Controller
 {
     private readonly INameChangeRequestService _requests;
 
-    public AdminNameChangesController(INameChangeRequestService requests) => _requests = requests;
+    private readonly IProviderLiveUpdates _providerLive;     // customers' pages follow provider changes live
+
+    public AdminNameChangesController(INameChangeRequestService requests, IProviderLiveUpdates providerLive)
+    {
+        _requests = requests;
+        _providerLive = providerLive;
+    }
 
     [HttpGet("")]
     public async Task<IActionResult> Index(string? status, int page = 1, CancellationToken ct = default)
@@ -45,6 +51,8 @@ public class AdminNameChangesController : Controller
         // The administrator comes from the sign-in cookie; the request is in the address.
         var result = await _requests.DecideAsync(adminId, requestId, approve, ct);
         if (result.Outcome == NameChangeDecisionOutcome.NotAllowed) return await EndSessionAsync();
+        if (approve && result.Outcome == NameChangeDecisionOutcome.Success)
+            await _providerLive.ChangedForRequestAsync(requestId, ProviderChange.Profile);   // the new details are now on the profile
 
         return RedirectWithToast(result.Outcome == NameChangeDecisionOutcome.Success ? "ok" : "error", result.Message, form.ReturnStatus, form.ReturnPage);
     }

@@ -267,9 +267,8 @@
         timer = setTimeout(loadSlots, 200);
     }
 
-    services.forEach(function (c) {
-        c.addEventListener("change", function () { updateSummary(); scheduleLoad(); });
-    });
+    function onServiceChange() { updateSummary(); scheduleLoad(); }
+    services.forEach(function (c) { c.addEventListener("change", onServiceChange); });
 
     // today the soonest start moves on every minute: ask for the list again (the customer's choice is kept)
     setInterval(function () {
@@ -318,6 +317,104 @@
         if (!event.persisted) return;
         form.removeAttribute("data-busy");
         form.classList.remove("is-busy");
+    });
+
+    // ---- live: this provider changed something customers see (live-bookings.js passes the server's message on).
+    // The page asks the server for its fresh copy and brings the provider's name, rating, services, prices, notice and
+    // free times up to date - the customer's ticked services, date and typed text stay. The server checks everything
+    // again when the request is sent, so a missed message can never book an old price.
+    var providerId = form.getAttribute("data-provider-id");
+    var liveNote = form.querySelector("[data-bp-live-note]");
+    var liveTimer = null;
+    var closedByLive = false;
+
+    function say(text, isError) {
+        if (!liveNote) return;
+        liveNote.textContent = text;
+        liveNote.classList.toggle("is-error", !!isError);
+        liveNote.hidden = false;
+        liveNote.classList.remove("sv-live-flash");
+        void liveNote.offsetWidth;                         // restart the highlight
+        liveNote.classList.add("sv-live-flash");
+    }
+
+    function offer() {                                     // service id -> "price|minutes|name"
+        var m = {};
+        services.forEach(function (c) {
+            var name = c.closest("label") ? c.closest("label").textContent.replace(/\s+/g, " ").trim() : "";
+            m[c.value] = c.getAttribute("data-price") + "|" + c.getAttribute("data-minutes") + "|" + name;
+        });
+        return m;
+    }
+
+    function liveRefresh() {
+        if (form.getAttribute("data-busy") || !window.fetch || !window.DOMParser) return;
+        fetch(window.location.href, { credentials: "same-origin", cache: "no-store", headers: { "X-Requested-With": "fetch" } })
+            .then(function (r) { return r.ok && !r.redirected ? r.text() : null; })
+            .then(function (html) {
+                if (!html || form.getAttribute("data-busy")) return;
+                var doc = new DOMParser().parseFromString(html, "text/html");
+                var freshForm = doc.querySelector("[data-bp-form]");
+                if (!freshForm) {
+                    // suspended, deactivated, or no service left: the server shows its "not available" page instead
+                    closedByLive = true;
+                    submitBtn.disabled = true;
+                    say("This provider is not taking bookings right now, so this request can't be sent.", true);
+                    return;
+                }
+                if (closedByLive) { closedByLive = false; submitBtn.disabled = false; }
+
+                var changed = false;
+                document.querySelectorAll("[data-bp-live]").forEach(function (el) {      // name, business, rating, notice
+                    var next = doc.querySelector('[data-bp-live="' + el.getAttribute("data-bp-live") + '"]');
+                    if (next && next.innerHTML !== el.innerHTML) { el.innerHTML = next.innerHTML; changed = true; }
+                });
+
+                var chosen = selectedIds();
+                var before = offer();
+                var list = form.querySelector("[data-bp-services]");
+                var freshList = freshForm.querySelector("[data-bp-services]");
+                if (list && freshList) {
+                    list.innerHTML = freshList.innerHTML;
+                    services = form.querySelectorAll("[data-bp-service]");
+                    services.forEach(function (c) {
+                        c.checked = chosen.indexOf(c.value) >= 0;          // keep the customer's ticks
+                        c.addEventListener("change", onServiceChange);
+                    });
+                }
+                var after = offer();
+                var dropped = chosen.filter(function (id) { return !(id in after); });
+                var chosenChanged = chosen.some(function (id) { return id in after && after[id] !== before[id]; });
+                if (Object.keys(before).join() !== Object.keys(after).join()) changed = true;
+                Object.keys(after).forEach(function (id) { if (before[id] !== after[id]) changed = true; });
+
+                var freshDate = freshForm.querySelector("[data-bp-date]");
+                if (freshDate && (dateInput.min !== freshDate.min || dateInput.max !== freshDate.max)) {
+                    dateInput.min = freshDate.min;
+                    dateInput.max = freshDate.max;
+                    changed = true;
+                }
+
+                updateSummary();
+                if (selectedIds().length > 0 && dateInput.value) loadSlots(true);    // working days, breaks, days off
+                else if (dropped.length) loadSlots();
+
+                if (dropped.length)
+                    say("A service you chose is no longer offered and was taken off your request.", true);
+                else if (chosenChanged)
+                    say("This provider just updated a service you chose. The price and total shown are now current.");
+                else if (changed)
+                    say("This provider just updated their details. Everything shown is current.");
+            })
+            .catch(function () { });
+    }
+
+    document.addEventListener("sv:provider-changed", function (event) {
+        var data = event.detail || {};
+        // {} = the connection came back: look again in case something changed meanwhile
+        if (data.providerId && String(data.providerId) !== providerId) return;
+        clearTimeout(liveTimer);
+        liveTimer = setTimeout(liveRefresh, 300);
     });
 
     updateSummary();

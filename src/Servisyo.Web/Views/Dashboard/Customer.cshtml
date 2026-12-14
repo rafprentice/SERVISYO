@@ -158,7 +158,7 @@ else
             <ul class="sv-list">
                 @foreach (var b in Model.Recent)
                 {
-                    <li class="sv-list__item">
+                    <li class="sv-list__item" data-sv-provider="@b.ProviderId">
                         <div>
                             <div class="sv-list__title">@b.Title</div>
                             <div class="sv-list__meta">@b.ProviderName · @b.Date.ToString("MMM d, yyyy", inv)</div>
@@ -198,7 +198,7 @@ else
                 <ul class="sv-list">
                     @foreach (var p in Model.Recommended)
                     {
-                        <li class="sv-rec">
+                        <li class="sv-rec" data-sv-provider="@p.ProviderId">
                             <span class="sv-avatar" aria-hidden="true">@p.Initials</span>
                             <div class="sv-rec__body">
                                 <div class="sv-rec__name">@p.Name <span class="sv-verified">✓ Approved</span></div>

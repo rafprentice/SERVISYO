@@ -58,6 +58,8 @@
         }
     </nav>
 
+    @* live: when any provider's details change, this part is fetched again and swapped (live-bookings.js) *@
+    <div id="fs-results" data-sv-provider-live="*">
     <p class="sv-fs__found" role="status" aria-live="polite">
         @Model.FoundText
         @if (Model.IsFiltered)
@@ -88,7 +90,7 @@
         <ul class="sv-fs__grid">
             @foreach (var card in Model.Cards)
             {
-                <li class="sv-fs-card">
+                <li class="sv-fs-card" data-sv-provider="@card.ProviderId">
                     <div class="sv-fs-card__top">
                         <span class="sv-avatar sv-avatar--lg" aria-hidden="true">@card.Initials</span>
                         <div class="sv-fs-card__who">
@@ -179,6 +181,7 @@
             </div>
         }
     }
+    </div>
 </div>
 
 @section Scripts {

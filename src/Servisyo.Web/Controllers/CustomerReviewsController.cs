@@ -16,7 +16,13 @@ public class CustomerReviewsController : Controller
 {
     private readonly ICustomerReviewService _reviews;
 
-    public CustomerReviewsController(ICustomerReviewService reviews) => _reviews = reviews;
+    private readonly IProviderLiveUpdates _providerLive;     // customers' pages follow provider changes live
+
+    public CustomerReviewsController(ICustomerReviewService reviews, IProviderLiveUpdates providerLive)
+    {
+        _reviews = reviews;
+        _providerLive = providerLive;
+    }
 
     [HttpGet("")]
     public async Task<IActionResult> Create(int bookingId, CancellationToken ct)
@@ -44,6 +50,7 @@ public class CustomerReviewsController : Controller
                 case SubmitReviewOutcome.NotAllowed:
                     return await EndSessionAsync();
                 case SubmitReviewOutcome.Ok:
+                    await _providerLive.ChangedForBookingAsync(bookingId, ProviderChange.Rating);
                     return BackToBookings(result.Message, isError: false, bookingId);
                 case SubmitReviewOutcome.Invalid:
                     ModelState.AddModelError("Form.Rating", result.Message);

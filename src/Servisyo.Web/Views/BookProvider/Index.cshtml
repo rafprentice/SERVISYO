@@ -22,7 +22,7 @@
 
 <div class="sv-bp">
     <p class="sv-eyebrow">Book a Service</p>
-    <h1 class="sv-dash__title">Book @Model.ProviderName</h1>
+    <h1 class="sv-dash__title" data-bp-live="title">Book @Model.ProviderName</h1>
     <p class="sv-dash__sub">Choose what you need, pick a date and time, and send your request. The provider then accepts or rejects it.</p>
 
     <noscript>
@@ -35,7 +35,11 @@
               data-slots-url="@Url.Action("Slots", "BookProvider", new { providerId = Model.ProviderId })"
               data-check-url="@Url.Action("CheckTime", "BookProvider", new { providerId = Model.ProviderId })"
               data-today="@Model.Today.ToString("yyyy-MM-dd", inv)"
+              data-provider-id="@Model.ProviderId"
               data-selected-time="@chosenTime">
+
+            @* live: the provider changed something (book-provider.js says what, and keeps the customer's choices) *@
+            <p class="sv-bp__live" role="status" aria-live="polite" data-bp-live-note hidden></p>
 
             @if (!string.IsNullOrEmpty(Model.FormError))
             {
@@ -46,7 +50,7 @@
             <section class="sv-panel sv-bp__card" aria-labelledby="bp-svc-title">
                 <h2 id="bp-svc-title" class="sv-bp__title"><span class="sv-bp__step">1</span> What do you need?</h2>
                 <p class="sv-bp__hint">You can choose more than one service for the same visit.</p>
-                <ul class="sv-bp__services">
+                <ul class="sv-bp__services" data-bp-services>
                     @foreach (var s in Model.Services)
                     {
                         <li>
@@ -74,10 +78,12 @@
                     <input id="bp-date" name="Date" type="date" value="@(form.Date?.ToString("yyyy-MM-dd", inv))" data-bp-date
                            min="@(Model.EarliestDate.ToString("yyyy-MM-dd", inv))" max="@(Model.LatestDate.ToString("yyyy-MM-dd", inv))"
                            aria-invalid="@(dateError is null ? null : "true")" />
-                    @if (Model.MinNoticeDays > 0)
-                    {
-                        <p class="sv-bp__hint">This provider needs at least @Model.MinNoticeDays day@(Model.MinNoticeDays == 1 ? "" : "s") of notice.</p>
-                    }
+                    <div data-bp-live="notice">
+                        @if (Model.MinNoticeDays > 0)
+                        {
+                            <p class="sv-bp__hint">This provider needs at least @Model.MinNoticeDays day@(Model.MinNoticeDays == 1 ? "" : "s") of notice.</p>
+                        }
+                    </div>
                     @if (dateError is not null) { <p class="sv-fld__err" role="alert">@dateError</p> }
                 </div>
 
@@ -135,14 +141,14 @@
 
         <!-- Summary -->
         <aside class="sv-panel sv-bp__side" aria-label="Booking summary">
-            <div class="sv-bp__who">
+            <div class="sv-bp__who" data-bp-live="who">
                 <span class="sv-avatar sv-avatar--lg" aria-hidden="true">@Model.Initials</span>
                 <div>
                     <div class="sv-bp__name">@Model.ProviderName</div>
                     <div class="sv-bp__biz">@Model.BusinessName</div>
                 </div>
             </div>
-            <div class="sv-bp__rating">
+            <div class="sv-bp__rating" data-bp-live="rating">
                 @if (Model.AvgRating is decimal rating && Model.ReviewCount > 0)
                 {
                     <span class="sv-stars" role="img" aria-label="@("Rated " + rating.ToString("0.0", inv) + " out of 5")">

@@ -654,6 +654,9 @@ a.sv-act { display: inline-block; text-decoration: none; }
 .sv-fld [aria-invalid="true"] { border-color: #FCA5A5; }
 /* Book this Provider, step 3: the service-address dropdown with the location icon */
 .sv-bp__hint.is-error { color: #B42318; font-weight: 500; }
+/* live: the provider changed something while the customer was on the booking page */
+.sv-bp__live { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; background: #EEF2FF; color: #3730A3; font-size: .8125rem; font-weight: 500; }
+.sv-bp__live.is-error { background: #FEF2F2; color: #991B1B; }
 .sv-bp__select { position: relative; }
 .sv-bp__select select { padding-left: 34px; cursor: pointer; }
 .sv-bp__selecticon { position: absolute; left: 12px; top: 0; bottom: 0; display: flex; align-items: center; color: #8A95AD; pointer-events: none; }

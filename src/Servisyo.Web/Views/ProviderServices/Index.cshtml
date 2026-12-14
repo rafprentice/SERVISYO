@@ -156,7 +156,7 @@ else
                        value="@(form.Price?.ToString("0.##", inv))" placeholder="e.g. @(Model.MinPrice is decimal mp && mp > 800 ? mp.ToString("0.##", inv) : "800")"
                        data-sv-price-cap="sv-svc-price-max" aria-describedby="sv-svc-price-hint" aria-invalid="@(priceError is null ? null : "true")" />
                 <p class="sv-fld__err" id="sv-svc-price-max" role="alert" data-sv-cap-note hidden>@ServiceRules.PriceTooHigh</p>
-                <p class="sv-fld__hint" id="sv-svc-price-hint">@priceHint</p>
+                <p class="sv-fld__hint" id="sv-svc-price-hint" data-sv-basefee-live>@priceHint</p>
                 @if (priceError is not null) { <p class="sv-fld__err" role="alert">@priceError</p> }
             </div>
             <div class="sv-fld">
@@ -234,7 +234,7 @@ else
                    value="@(edit.Price?.ToString("0.##", inv))" data-sv-price-cap="sv-edit-price-max"
                    aria-describedby="sv-edit-price-hint" aria-invalid="@(ePriceError is null ? null : "true")" />
             <p class="sv-fld__err" id="sv-edit-price-max" role="alert" data-sv-cap-note hidden>@ServiceRules.PriceTooHigh</p>
-            <p class="sv-fld__hint" id="sv-edit-price-hint">@priceHint</p>
+            <p class="sv-fld__hint" id="sv-edit-price-hint" data-sv-basefee-live>@priceHint</p>
             @if (ePriceError is not null) { <p class="sv-fld__err" role="alert">@ePriceError</p> }
         </div>
 

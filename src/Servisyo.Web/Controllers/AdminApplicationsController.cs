@@ -18,7 +18,13 @@ public class AdminApplicationsController : Controller
 {
     private readonly IProviderApprovalService _approvals;
 
-    public AdminApplicationsController(IProviderApprovalService approvals) => _approvals = approvals;
+    private readonly IProviderLiveUpdates _providerLive;     // customers' pages follow provider changes live
+
+    public AdminApplicationsController(IProviderApprovalService approvals, IProviderLiveUpdates providerLive)
+    {
+        _approvals = approvals;
+        _providerLive = providerLive;
+    }
 
     [HttpGet("{providerId:int}")]
     public async Task<IActionResult> Review(int providerId, string? returnTo, string? status, int page = 1,
@@ -60,6 +66,7 @@ public class AdminApplicationsController : Controller
         // The administrator comes from the sign-in cookie; the browser only says WHICH application and WHAT to do.
         var result = await _approvals.DecideAsync(adminId, providerId, decision, form.Reason, ct);
         if (result.Outcome == ApprovalOutcome.NotAllowed) return await EndSessionAsync();
+        if (result.Succeeded) await _providerLive.ChangedAsync(providerId, ProviderChange.Status);   // an approved provider can now be found
 
         return RedirectWithToast(result.Succeeded ? "ok" : "error", result.Message, form);
     }

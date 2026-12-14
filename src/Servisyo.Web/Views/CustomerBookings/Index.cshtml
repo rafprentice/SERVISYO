@@ -59,7 +59,7 @@
         <ul class="sv-bk__list">
             @foreach (var c in Model.Cards)
             {
-                <li class="sv-bk" id="booking-@c.BookingId">
+                <li class="sv-bk" id="booking-@c.BookingId" data-sv-provider="@c.ProviderId">
                     <div class="sv-bk__head">
                         <div class="sv-bk__who">
                             <h2 class="sv-bk__title">@c.Title <span class="sv-bk__id">#@c.BookingId</span></h2>

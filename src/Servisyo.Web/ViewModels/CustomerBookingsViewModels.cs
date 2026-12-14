@@ -37,6 +37,7 @@ public class CustomerBookingCardViewModel
     public int BookingId { get; set; }
     public string Title { get; set; } = string.Empty;           // "Pipe Repair" or "Pipe Repair & Waterproofing"
     public string ProviderName { get; set; } = string.Empty;    // the person: "Marco Reyes"
+    public int ProviderId { get; set; }                          // live: the card is redrawn when this provider changes
     public string? CategoryText { get; set; }                   // "Plumbing" (or "Plumbing, Cleaning")
     public string Status { get; set; } = string.Empty;
     public string Tone { get; set; } = "muted";                 // the .sv-tag--{tone} colour

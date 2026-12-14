@@ -15,7 +15,13 @@ public class AdminReviewsController : Controller
 {
     private readonly IReviewModerationService _reviews;
 
-    public AdminReviewsController(IReviewModerationService reviews) => _reviews = reviews;
+    private readonly IProviderLiveUpdates _providerLive;     // customers' pages follow provider changes live
+
+    public AdminReviewsController(IReviewModerationService reviews, IProviderLiveUpdates providerLive)
+    {
+        _reviews = reviews;
+        _providerLive = providerLive;
+    }
 
     [HttpGet("")]
     public async Task<IActionResult> Index(string? status, int page = 1, CancellationToken ct = default)
@@ -45,6 +51,7 @@ public class AdminReviewsController : Controller
         // The admin id comes from the sign-in cookie; the browser only says WHICH review and WHAT to do.
         var result = await _reviews.ModerateAsync(adminId, form.ReviewId, action, form.Reason, ct);
         if (result.Outcome == ReviewOutcome.NotAllowed) return await EndSessionAsync();
+        if (result.Succeeded) await _providerLive.ChangedForReviewAsync(form.ReviewId, ProviderChange.Rating);
 
         return Flash(result.Succeeded ? "ok" : "error", result.Message, form);
     }

@@ -36,7 +36,8 @@
         }
         box.innerHTML = "";
         var text = document.createElement("span");
-        text.textContent = change && change.bookingId ? "Booking #" + change.bookingId + " was updated." : "Your bookings were updated.";
+        text.textContent = change && change.providerId ? "A provider updated their details."
+            : change && change.bookingId ? "Booking #" + change.bookingId + " was updated." : "Your bookings were updated.";
         var link = document.createElement("a");
         link.href = window.location.href;
         link.textContent = "Refresh";
@@ -134,6 +135,63 @@
         document.dispatchEvent(new CustomEvent("sv:namechange-changed", { detail: data || {} }));
     });
 
+    // ---- provider details (name, base fee, services, prices, times, rating, approved / suspended) changed.
+    // The message says only WHICH provider ({ providerId, what }). Then:
+    //   - areas marked data-sv-provider-live="*" (Find Services results) or listing that id are fetched again and
+    //     swapped, unless the user is busy in them;
+    //   - a live page (customer dashboard, My Bookings) that shows that provider (data-sv-provider="id") is redrawn;
+    //   - other scripts hear "sv:provider-changed" (book-provider.js updates the booking page itself).
+    var providerTimer = null;
+    var providerIds = {};
+
+    function followsProvider(area, ids) {
+        var list = (area.getAttribute("data-sv-provider-live") || "").split(/\s+/);
+        if (list.indexOf("*") >= 0) return true;
+        return Object.keys(ids).some(function (id) { return list.indexOf(id) >= 0; });
+    }
+
+    function showsProvider(root, ids) {
+        return Object.keys(ids).some(function (id) { return !!root.querySelector('[data-sv-provider="' + id + '"]'); });
+    }
+
+    function refreshProviders(ids, catchUp) {
+        var areas = Array.prototype.filter.call(document.querySelectorAll("[data-sv-provider-live][id]"),
+            function (a) { return catchUp || followsProvider(a, ids); });
+        var live = region();
+        // (after a reconnect the live page is already redrawn by the booking catch-up)
+        if (live && !catchUp && showsProvider(live, ids)) refresh({ providerId: Object.keys(ids)[0] || "?" });
+        if (!areas.length) return;
+
+        fetch(window.location.href, { credentials: "same-origin", cache: "no-store", headers: { "X-Requested-With": "XMLHttpRequest" } })
+            .then(function (response) { return response.ok && !response.redirected ? response.text() : null; })
+            .then(function (html) {
+                if (!html) return;
+                var fresh = new DOMParser().parseFromString(html, "text/html");
+                areas.forEach(function (area) {
+                    var next = fresh.getElementById(area.id);
+                    if (!next || next.innerHTML === area.innerHTML) return;
+                    if (busy(area)) { note({ providerId: "?" }); return; }
+                    area.innerHTML = next.innerHTML;
+                    area.classList.remove("sv-live-flash");
+                    void area.offsetWidth;                  // restart the highlight
+                    area.classList.add("sv-live-flash");
+                });
+            })
+            .catch(function () { });
+    }
+
+    connection.on("providerChanged", function (data) {
+        data = data || {};
+        document.dispatchEvent(new CustomEvent("sv:provider-changed", { detail: data }));
+        if (data.providerId) providerIds[String(data.providerId)] = true;
+        clearTimeout(providerTimer);
+        providerTimer = setTimeout(function () {         // several saves close together -> one refresh
+            var ids = providerIds;
+            providerIds = {};
+            refreshProviders(ids, false);
+        }, 400);
+    });
+
     // other scripts check this before they fall back to asking the server every 30 seconds
     function connected(on) { document.documentElement.setAttribute("data-sv-live-connected", on ? "true" : "false"); }
     connection.onreconnecting(function () { connected(false); });
@@ -145,6 +203,8 @@
         refresh({ bookingId: "" });
         document.dispatchEvent(new CustomEvent("sv:dayoff-changed", { detail: {} }));
         document.dispatchEvent(new CustomEvent("sv:namechange-changed", { detail: {} }));
+        document.dispatchEvent(new CustomEvent("sv:provider-changed", { detail: {} }));
+        refreshProviders({}, true);
     });
 
     function start() {

@@ -16,7 +16,13 @@ public class ProviderServicesController : Controller
 {
     private readonly IProviderOfferingsService _offerings;
 
-    public ProviderServicesController(IProviderOfferingsService offerings) => _offerings = offerings;
+    private readonly IProviderLiveUpdates _providerLive;     // customers' pages follow provider changes live
+
+    public ProviderServicesController(IProviderOfferingsService offerings, IProviderLiveUpdates providerLive)
+    {
+        _offerings = offerings;
+        _providerLive = providerLive;
+    }
 
     [HttpGet("")]
     public async Task<IActionResult> Index(CancellationToken ct)
@@ -45,6 +51,7 @@ public class ProviderServicesController : Controller
 
         if (result.Added)
         {
+            await _providerLive.ChangedByUserAsync(userId, ProviderChange.Services);
             TempData["Flash"] = result.Message;
             TempData["FlashKind"] = "ok";
             return RedirectToAction(nameof(Index));          // reload so a refresh does not add the service twice
@@ -68,6 +75,7 @@ public class ProviderServicesController : Controller
         var result = await _offerings.SetActiveAsync(userId, serviceId, form.Activate, ct);
         var denied = Denied(result.Access);
         if (denied is not null) return await denied;
+        if (result.Succeeded) await _providerLive.ChangedByUserAsync(userId, ProviderChange.Services);
 
         TempData["Flash"] = result.Message;
         TempData["FlashKind"] = result.Succeeded ? "ok" : "error";
@@ -96,6 +104,7 @@ public class ProviderServicesController : Controller
             return View(nameof(Index), again.Page!);
         }
 
+        if (result.Succeeded) await _providerLive.ChangedByUserAsync(userId, ProviderChange.Services);
         TempData["Flash"] = result.Message;
         TempData["FlashKind"] = result.Succeeded ? "ok" : "error";
         return RedirectToAction(nameof(Index));               // reload so a refresh does not send the form twice

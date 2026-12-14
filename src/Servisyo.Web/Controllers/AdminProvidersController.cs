@@ -20,7 +20,13 @@ public class AdminProvidersController : Controller
 {
     private readonly IProviderManagementService _providers;
 
-    public AdminProvidersController(IProviderManagementService providers) => _providers = providers;
+    private readonly IProviderLiveUpdates _providerLive;     // customers' pages follow provider changes live
+
+    public AdminProvidersController(IProviderManagementService providers, IProviderLiveUpdates providerLive)
+    {
+        _providers = providers;
+        _providerLive = providerLive;
+    }
 
     [HttpGet("")]
     public async Task<IActionResult> Index(string? status, int page = 1, int? review = null, CancellationToken ct = default)
@@ -73,6 +79,7 @@ public class AdminProvidersController : Controller
         // The administrator comes from the sign-in cookie; the browser only says WHAT to do (the provider is in the address).
         var result = await _providers.ChangeStatusAsync(adminId, providerId, action, form.Reason, ct);
         if (result.Outcome == ChangeStatusOutcome.NotAllowed) return await EndSessionAsync();
+        if (result.Outcome == ChangeStatusOutcome.Success) await _providerLive.ChangedAsync(providerId, ProviderChange.Status);
 
         return RedirectWithToast(result.Outcome == ChangeStatusOutcome.Success ? "ok" : "error", result.Message, form.ReturnStatus, form.ReturnPage);
     }
@@ -86,6 +93,7 @@ public class AdminProvidersController : Controller
         // The administrator comes from the sign-in cookie; the browser only says WHICH day and why (the provider is in the address).
         var result = await _providers.ApproveExtraDayOffAsync(adminId, providerId, form.Date, form.Reason, ct);
         if (result.Outcome == ExtraDayOffOutcome.NotAllowed) return await EndSessionAsync();
+        if (result.Outcome == ExtraDayOffOutcome.Success) await _providerLive.ChangedAsync(providerId, ProviderChange.Availability);
 
         return RedirectWithToast(result.Outcome == ExtraDayOffOutcome.Success ? "ok" : "error", result.Message, form.ReturnStatus, form.ReturnPage);
     }
@@ -104,6 +112,7 @@ public class AdminProvidersController : Controller
         // The administrator comes from the sign-in cookie; the provider and the request are in the address.
         var result = await _providers.DecideDayOffRequestAsync(adminId, providerId, requestId, approve, ct);
         if (result.Outcome == AdminDayOffOutcome.NotAllowed) return await EndSessionAsync();
+        if (result.Outcome == AdminDayOffOutcome.Success) await _providerLive.ChangedAsync(providerId, ProviderChange.Availability);
 
         return RedirectWithToast(result.Outcome == AdminDayOffOutcome.Success ? "ok" : "error", result.Message, form.ReturnStatus, form.ReturnPage);
     }

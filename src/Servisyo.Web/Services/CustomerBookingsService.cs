@@ -49,6 +49,7 @@ public class CustomerBookingsService : ICustomerBookingsService
     private sealed class Row
     {
         public int BookingId { get; set; }
+        public int ProviderId { get; set; }
         public string Status { get; set; } = string.Empty;
         public string PaymentStatus { get; set; } = string.Empty;
         public decimal TotalFee { get; set; }
@@ -116,6 +117,7 @@ public class CustomerBookingsService : ICustomerBookingsService
                 BookingDate = b.BookingDate,
                 BookingTime = b.BookingTime,
                 CreatedAt = b.CreatedAt,
+                ProviderId = b.ProviderId,
                 ProviderFirstName = b.Provider.User.FirstName,
                 ProviderLastName = b.Provider.User.LastName,
                 ServiceLocation = b.ServiceLocation,
@@ -170,6 +172,7 @@ public class CustomerBookingsService : ICustomerBookingsService
                     BookingId = r.BookingId,
                     Title = titles.TryGetValue(r.BookingId, out var t) ? t : "Service booking",
                     ProviderName = providerName,
+                    ProviderId = r.ProviderId,
                     CategoryText = categories.TryGetValue(r.BookingId, out var c) ? c : null,
                     Status = r.Status,
                     Tone = ProviderBookingBadge.Tone(r.Status),         // the same status colours as the provider's page
