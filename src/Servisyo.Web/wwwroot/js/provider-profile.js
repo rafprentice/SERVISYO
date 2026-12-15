@@ -197,3 +197,60 @@
         refreshName();
     }, 30000);
 })();
+
+/* database v2.17: "Report this review" - one dialog for every review; the button says which review (its form address).
+   The reason must be 10 - 500 characters (the server checks it again). */
+(function () {
+    "use strict";
+    var dialog = document.getElementById("pf-report-dialog");
+    var form = document.getElementById("pf-report-form");
+    if (!dialog || !form || typeof dialog.showModal !== "function") return;
+    var box = document.getElementById("pf-report-reason");
+    var count = document.getElementById("pf-report-count");
+    var err = document.getElementById("pf-report-err");
+    var what = document.getElementById("pf-report-what");
+    var min = parseInt(box.getAttribute("minlength"), 10) || 10;
+
+    function problem() {
+        var text = box.value.trim();
+        if (!text) return "Please tell the administrator why you are reporting this review.";
+        if (text.length < min) return "Please write at least " + min + " characters so the administrator understands the reason.";
+        return "";
+    }
+
+    document.addEventListener("click", function (event) {
+        var button = event.target.closest ? event.target.closest("[data-pf-report]") : null;
+        if (button) {
+            form.setAttribute("action", button.getAttribute("data-url"));
+            what.textContent = "Review by " + button.getAttribute("data-who") + " (" + button.getAttribute("data-rating") +
+                " of 5 stars). Tell the administrator what is wrong with it.";
+            box.value = "";
+            count.textContent = "0";
+            err.hidden = true;
+            box.removeAttribute("aria-invalid");
+            dialog.showModal();
+            box.focus();
+            return;
+        }
+        if (event.target.closest && event.target.closest("[data-pf-report-cancel]")) dialog.close();
+    });
+
+    box.addEventListener("input", function () {
+        count.textContent = String(box.value.length);
+        if (!err.hidden && !problem()) { err.hidden = true; box.removeAttribute("aria-invalid"); }
+    });
+
+    form.addEventListener("submit", function (event) {
+        var text = problem();
+        if (text) {
+            event.preventDefault();
+            err.textContent = text;
+            err.hidden = false;
+            box.setAttribute("aria-invalid", "true");
+            box.focus();
+            return;
+        }
+        form.querySelector("button[type=submit]").disabled = true;      // no double submit
+    });
+})();
+

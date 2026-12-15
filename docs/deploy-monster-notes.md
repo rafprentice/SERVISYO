@@ -1,9 +1,9 @@
-# Deploy to MonsterASP (database v2.16)
+# Deploy to MonsterASP (database v2.17)
 
 The online database must be updated **before** the new website files go up: the new code reads the column
 `PROVIDER_UNAVAILABLE_DATES.APPROVED_BY_ACTION_ID` (v2.4), which the old database does not have.
 
-Before you start: on the laptop, the newest database script (now `tools\add-service-price-limit.ps1`, v2.16) ended with
+Before you start: on the laptop, the newest database script (now `tools\add-review-reports.ps1`, v2.17) ended with
 DONE, the site works with `dotnet run`, and the code is committed and pushed.
 
 Monster may be several steps behind the laptop (each step is one EF migration). For example, in November 2026 it
@@ -11,7 +11,7 @@ still needed v2.1 to v2.6; after that deploy it still needs v2.7 (day-off reques
 v2.9 (inactive accounts), v2.10 (the System Logs standard format), v2.11 (completion proof), v2.12 (the start
 window of "Mark In Progress" and the provider no-show), v2.13 (every peso amount is MONEY), v2.14 (optional middle
 name, one service name per category, prices from the base fee, profile change requests), v2.15 (administrators
-register administrators; the Admins tab) and v2.16 (a service price is at most 100,000).
+register administrators; the Admins tab), v2.16 (a service price is at most 100,000) and v2.17 (a provider can report a review).
 The file imports every missing step in date order.
 
 ## 1. Make the files (laptop)
@@ -113,6 +113,8 @@ Do not delete anything else: the `uploads` folder (profile photos and proof phot
   other (the Details pages in landscape).
 - **Export PDF Report** (report enhancements, no database change): Dashboard has a second card row, *"vs Nov"* under
   each card, Top 5 Providers and a revenue line chart; **Matrix** prints four cross-tables in landscape; **All** has 4 parts.
+- **Report this review** (v2.17): as a provider, My Profile → Reviews → Report this review with a reason; as an
+  administrator, Reviews → Flagged shows it with the reason. **Export PDF Report → Summary** has the Bookings by Status donut.
 - **Provider → My Services → Add Service** (v2.16): the price box cannot hold more than 100,000 (typing past it is undone,
   *"The price can be at most ₱100,000.00."*); the same for the base fee boxes. **+ Register Admin** accepts a middle
   initial (*Ricardo M. Balsanilya*).

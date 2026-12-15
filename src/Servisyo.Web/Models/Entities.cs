@@ -273,6 +273,11 @@ public class Review
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public string Status { get; set; } = ReviewStatuses.Visible;
 
+    // database v2.17: the provider's report ("Report this review"): why, and when. Both empty until it is reported, both
+    // filled after (CK_REVIEWS_FLAG). Who reported it is not stored: always the provider of the review's booking (rule 2).
+    public string? FlagReason { get; set; }
+    public DateTime? FlaggedAt { get; set; }
+
     public Booking Booking { get; set; } = null!;
 }
 

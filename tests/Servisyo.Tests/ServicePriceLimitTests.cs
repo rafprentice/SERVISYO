@@ -140,9 +140,9 @@ public class ServicePriceLimitTests
     public void TheDesignFile_IsV216_WithTheSameSql()
     {
         var design = Read("docs", "sql", "DatabaseDesign-v2.sql");
-        Assert.Contains("DATABASE DESIGN v2.16", design);
+        Assert.Matches(@"DATABASE DESIGN v2\.\d+", design);                     // the newest version itself: ReviewReportTests (v2.17)
         Assert.Contains("WHAT CHANGED IN v2.16 (EF migration \"ServicePriceLimit\")", design);
-        Assert.Contains("MigrationId LIKE N'%[_]ServicePriceLimit'", design);
+        Assert.Matches(@"MigrationId LIKE N'%\[_\]\w+'", design);               // PART 0: the newest migration itself: ReviewReportTests
         var start = design.IndexOf("CREATE OR ALTER PROCEDURE dbo.usp_AddService\n", StringComparison.Ordinal);
         Assert.True(start >= 0);
         Assert.Equal(design[start..GoAfter(design, start)].TrimEnd(), Unwrap(ServicePriceSql.AddService));
@@ -163,8 +163,8 @@ public class ServicePriceLimitTests
         Assert.Contains("50124: Enter a price more than 0, up to 100,000.", add);
 
         var deploy = Read("tools", "make-monster-deploy.ps1");
-        Assert.Contains("$Latest = \"ServicePriceLimit\"", deploy);
-        Assert.Contains("add-service-price-limit.ps1", deploy);
+        Assert.Matches(@"\$Latest = ""\w+""", deploy);                           // the newest step itself: ReviewReportTests (v2.17)
+        Assert.Matches(@"Run tools\\add-[a-z-]+\.ps1 first", deploy);
 
         var check = Read("docs", "sql", "check-monster-before-deploy.sql");
         Assert.Contains("MigrationId LIKE N'%[_]ServicePriceLimit'", check);

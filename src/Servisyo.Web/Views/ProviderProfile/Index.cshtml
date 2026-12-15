@@ -364,6 +364,29 @@
         }
     </section>
 
+    <!-- database v2.17: the reason for reporting a review (provider-profile.js opens it for the chosen review) -->
+    <dialog class="sv-dialog" id="pf-report-dialog" aria-labelledby="pf-report-title">
+        <form method="post" id="pf-report-form" action="#" class="sv-dialog__form" novalidate>
+            @Html.AntiForgeryToken()
+            <h2 id="pf-report-title" class="sv-dialog__title">Report this review</h2>
+            <p class="sv-dialog__text" id="pf-report-what">Tell the administrator what is wrong with this review.</p>
+            <div class="sv-fld">
+                <label for="pf-report-reason">Reason</label>
+                <textarea id="pf-report-reason" name="reason" rows="4" required
+                          minlength="@ReviewReportRules.MinReasonLength" maxlength="@ReviewReportRules.MaxReasonLength"
+                          placeholder="e.g. This customer never booked this service, or the review contains insults"
+                          aria-describedby="pf-report-hint pf-report-err"></textarea>
+                <p class="sv-fld__hint" id="pf-report-hint">At least @ReviewReportRules.MinReasonLength characters · <span id="pf-report-count">0</span>/@ReviewReportRules.MaxReasonLength</p>
+                <p class="sv-fld__err" id="pf-report-err" role="alert" hidden></p>
+            </div>
+            <p class="sv-dialog__text">The review is out of your rating until an administrator keeps or hides it. Each review can be reported once.</p>
+            <div class="sv-dialog__buttons">
+                <button type="button" class="sv-btn sv-btn--outline sv-btn--sm" data-pf-report-cancel>Cancel</button>
+                <button type="submit" class="sv-btn sv-btn--primary sv-btn--sm">Submit report</button>
+            </div>
+        </form>
+    </dialog>
+
     <!-- Reviews -->
     <section class="sv-panel sv-pf__card" aria-labelledby="pf-rev-title">
         <h2 id="pf-rev-title" class="sv-pf__title">Reviews</h2>
@@ -391,6 +414,17 @@
                             <p class="sv-pf__quote">@rv.Comment</p>
                         }
                         <div class="sv-pf__by">@rv.Author · @rv.Date.ToString("MMM d, yyyy", inv)</div>
+                        @* database v2.17: "Report this review" - once per review; a reported one shows where it stands *@
+                        @if (rv.ReportNote is not null)
+                        {
+                            <p class="sv-pf__reported @(rv.Status == ReviewStatuses.Flagged ? "is-waiting" : "")">@rv.ReportNote</p>
+                        }
+                        else if (rv.CanReport)
+                        {
+                            <button type="button" class="sv-pf__report" data-pf-report
+                                    data-url="@Url.Action("ReportReview", "ProviderProfile", new { reviewId = rv.ReviewId })"
+                                    data-who="@rv.Author" data-rating="@rv.Rating">Report this review</button>
+                        }
                     </li>
                 }
             </ul>

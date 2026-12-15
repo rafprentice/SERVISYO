@@ -67,6 +67,17 @@ public static class ReviewStatuses
     public const string Removed = "Removed";
 }
 
+/// "Report this review" (database v2.17): a provider reports one of their VISIBLE reviews with a reason; the review becomes
+/// Flagged (out of the rating until an administrator keeps or hides it). One report per review.
+public static class ReviewReportRules
+{
+    public const int MinReasonLength = 10;
+    public const int MaxReasonLength = 500;
+    public const string ReasonRequired = "Please tell the administrator why you are reporting this review.";
+    public static readonly string ReasonTooShort = $"Please write at least {MinReasonLength} characters so the administrator understands the reason.";
+    public static readonly string ReasonTooLong = $"The reason can be at most {MaxReasonLength} characters.";
+}
+
 /// The limit of a provider's "Maximum jobs per day" (database v2.6). The same number is in the provider registration
 /// form, the Availability page, the database CHECK CK_PROVIDERS_LIMITS (ServisyoDbContext.ProviderLimitsCheck) and
 /// usp_RegisterProvider (MaxJobsSql) - the tests check that they all agree.

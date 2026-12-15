@@ -82,6 +82,9 @@ public class ReviewCardViewModel
     public string Service { get; set; } = string.Empty;
     public string Status { get; set; } = ReviewStatuses.Visible;      // database status
     public DateOnly SubmittedOn { get; set; }
+    /// database v2.17: the provider's report, if any (it stays after the decision, as the record).
+    public string? FlagReason { get; set; }
+    public DateOnly? FlaggedOn { get; set; }
     public IReadOnlyList<ReviewActionInfo> Actions => ReviewActionInfo.ForStatus(Status);
 
     public string RatingText => Rating.ToString("0.0", CultureInfo.InvariantCulture);

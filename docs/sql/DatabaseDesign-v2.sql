@@ -1,6 +1,6 @@
 /* =====================================================================================================
    SERVISYO - Cebu-Based Service Provider Booking Platform            Group 3 | Microsoft SQL Server
-   DATABASE DESIGN v2.16  (improved version of DatabaseDesign.sql)
+   DATABASE DESIGN v2.17  (improved version of DatabaseDesign.sql)
 
    CONTENTS
      PART 0  Safety checks (run on the SERVISYO database, after "dotnet ef database update")
@@ -29,7 +29,8 @@
        CHECK and the SERVICES UNIQUE index (PART 1) and usp_RegisterProvider, usp_AddService and usp_GetNotifications
        v2.14 (PART 4), "AdminAccounts" (v2.15) the ADMIN_ACTIONS column TARGET_ADMIN_ID with its FOREIGN KEY, index and
        the two CHECK rules (PART 1) and trg_Users_Audit v2.15 (PART 5), "ServicePriceLimit" (v2.16) usp_AddService v2.16
-       (PART 4): the SAME SQL, so both ways give the same result.
+       (PART 4), "ReviewReports" (v2.17) the two REVIEWS columns of a provider's report and their CHECK (PART 1):
+       the SAME SQL, so both ways give the same result.
        Running this whole file again is safe: every object is CREATE OR ALTER, and PART 0 stops if a different object
        with the same name already exists.
      - PART 1 is not executed (the tables already exist and belong to the EF migrations); it is here so the
@@ -321,6 +322,18 @@
        which is saved in USERS.MIDDLE_NAME as "M." (one fact, one place); the base fee and price boxes on the website
        cannot hold more than 100,000.
      - Self-tests 54 - 55.
+
+   WHAT CHANGED IN v2.17 (EF migration "ReviewReports") - a provider can report a review
+     - REVIEWS gets FLAG_REASON NVARCHAR(500) NULL (why the provider reported it) and FLAGGED_AT DATETIME2 NULL (when,
+       UTC). CHECK CK_REVIEWS_FLAG: a report is all or nothing - a reason that is not blank AND its moment, or neither.
+       Who reported it is not stored: it is always the provider of the review's booking (rule 2).
+     - The website: "Report this review" on the provider's My Profile (only their own VISIBLE reviews, once per
+       review, a reason of 10 - 500 characters). The review becomes Flagged, the existing status for "an administrator
+       should look at this": trg_Reviews_RatingSync takes it out of AVG_RATING / REVIEW_COUNT (VISIBLE reviews only),
+       trg_Reviews_Audit writes "... updated Review #n: status 'Visible' -> 'Flagged'.", and Admin > Reviews > Flagged
+       shows the reason and date. The administrator keeps it (Flagged -> Visible) or hides it (-> Removed) with
+       usp_ModerateReview as before; the reason stays as the record, and a reported review cannot be reported again.
+     - No procedure or trigger changes. Self-tests 56 - 57.
    ===================================================================================================== */
 
 SET ANSI_NULLS ON;
@@ -341,10 +354,11 @@ GO
 -- the app must already know about the new triggers (HasTrigger in ServisyoDbContext.cs), and this file reads the tables
 -- and columns of the "DayOffRequests" (v2.7), "NameChangeRequests" (v2.8), "InactiveAccounts" (v2.9),
 -- "BookingCompletionProof" (v2.11), "StartWindow" (v2.12), "MoneyColumns" (v2.13), "ProviderProfileRequests" (v2.14),
--- "AdminAccounts" (v2.15) and "ServicePriceLimit" (v2.16) migrations and needs the SYSTEM_LOGS CHECK of "AuditStandard"
+-- "AdminAccounts" (v2.15), "ServicePriceLimit" (v2.16) and "ReviewReports" (v2.17) migrations and needs the SYSTEM_LOGS
+-- CHECK of "AuditStandard"
 -- (v2.10), so the EF migrations come first
 IF OBJECT_ID(N'dbo.__EFMigrationsHistory') IS NOT NULL
-   AND NOT EXISTS (SELECT 1 FROM dbo.__EFMigrationsHistory WHERE MigrationId LIKE N'%[_]ServicePriceLimit')
+   AND NOT EXISTS (SELECT 1 FROM dbo.__EFMigrationsHistory WHERE MigrationId LIKE N'%[_]ReviewReports')
 BEGIN
     RAISERROR(N'Stopped: run "dotnet ef database update --project src\Servisyo.Web" first (it installs these same objects). Then run this file again for the self-test. Nothing was changed.', 16, 1);
     SET NOEXEC ON;
@@ -657,10 +671,13 @@ CREATE TABLE REVIEWS (
     CREATED_AT                   DATETIME2       NOT NULL DEFAULT SYSUTCDATETIME(),
     RATING                       TINYINT         NOT NULL,
     STATUS                       NVARCHAR(50)    NOT NULL,
+    FLAG_REASON                  NVARCHAR(500)   NULL,            -- v2.17: why the provider reported it
+    FLAGGED_AT                   DATETIME2       NULL,            -- v2.17: when (UTC)
     CONSTRAINT PK_REVIEWS PRIMARY KEY (REVIEW_ID),
     CONSTRAINT FK_REVIEWS_BOOKINGS_BOOKING_ID FOREIGN KEY (BOOKING_ID) REFERENCES BOOKINGS(BOOKING_ID),
     CONSTRAINT CK_REVIEWS_RATING CHECK ([RATING] BETWEEN 1 AND 5),
-    CONSTRAINT CK_REVIEWS_STATUS CHECK ([STATUS] IN ('Visible','Flagged','Removed'))
+    CONSTRAINT CK_REVIEWS_STATUS CHECK ([STATUS] IN ('Visible','Flagged','Removed')),
+    CONSTRAINT CK_REVIEWS_FLAG CHECK (([FLAG_REASON] IS NULL AND [FLAGGED_AT] IS NULL) OR ([FLAG_REASON] IS NOT NULL AND [FLAGGED_AT] IS NOT NULL AND LEN(LTRIM([FLAG_REASON])) > 0))   -- v2.17
 );
 CREATE UNIQUE INDEX IX_REVIEWS_BOOKING_ID ON REVIEWS (BOOKING_ID);
 -- triggers on REVIEWS: trg_Reviews_RatingSync, trg_Reviews_Audit (v2.10)
@@ -4943,6 +4960,78 @@ BEGIN CATCH
     INSERT @R (TEST, RESULT, DETAIL)
     VALUES (@t, IIF(ERROR_NUMBER() = 50124 AND ERROR_MESSAGE() = N'Enter a price more than 0, up to 100,000.', N'PASS', N'FAIL'),
             CONCAT(ERROR_NUMBER(), N': ', ERROR_MESSAGE()));
+END CATCH;
+
+------------------------------------------------------------------ 56
+SET @t = N'56 A provider reports a review: Flagged with its reason, out of the rating, logged; Keep brings it back (v2.17)';
+BEGIN TRY
+    BEGIN TRANSACTION;
+    EXEC #svSetup @A OUTPUT, @C OUTPUT, @C2 OUTPUT, @PU OUTPUT, @P OUTPUT, @S OUTPUT, @D OUTPUT;
+    SET @ids = CAST(@S AS NVARCHAR(20));
+    EXEC dbo.usp_CreateBooking @CustomerUserId = @C, @ProviderId = @P, @ServiceIds = @ids, @BookingDate = @D, @BookingTime = '09:00',
+         @ServiceLocation = N'Lahug', @ServiceDescription = N'Report me', @NewBookingId = @B OUTPUT;
+    EXEC dbo.usp_UpdateBookingStatus @ProviderUserId = @PU, @BookingId = @B, @NewStatus = N'Accepted';
+    EXEC dbo.usp_ApproveAndPay @CustomerUserId = @C, @BookingId = @B, @PaymentMethod = N'MockEWallet', @Wallet = N'Maya',
+         @MobileNumber = N'+639170000000', @TransactionReference = @ref OUTPUT;
+    EXEC #svMoveBooking @BookingId = @B, @MinutesAgo = 5;
+    EXEC dbo.usp_UpdateBookingStatus @ProviderUserId = @PU, @BookingId = @B, @NewStatus = N'In Progress';
+    EXEC dbo.usp_UpdateBookingStatus @ProviderUserId = @PU, @BookingId = @B, @NewStatus = N'Completed';
+    EXEC dbo.usp_AddReview @CustomerUserId = @C, @BookingId = @B, @Rating = 1, @Comment = N'Never showed up.', @NewReviewId = @RevId OUTPUT;
+
+    -- what the website saves for "Report this review"
+    UPDATE dbo.REVIEWS SET STATUS = N'Flagged', FLAG_REASON = N'Self-test: the job was done, see the completion photo.', FLAGGED_AT = SYSUTCDATETIME()
+    WHERE REVIEW_ID = @RevId;
+    IF NOT EXISTS (SELECT 1 FROM dbo.SERVICE_PROVIDERS WHERE PROVIDER_ID = @P AND AVG_RATING IS NULL AND REVIEW_COUNT = 0)
+        THROW 59056, N'A reported (Flagged) review should not count in the rating.', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.SYSTEM_LOGS WHERE ENTITY_NAME = N'Review' AND ENTITY_ID = @RevId AND ACTION_TYPE = N'UPDATE'
+                   AND DESCRIPTION LIKE N'%status ''Visible'' -> ''Flagged''%')
+        THROW 59056, N'The status change was not written to SYSTEM_LOGS.', 1;
+
+    EXEC dbo.usp_ModerateReview @AdminUserId = @A, @ReviewId = @RevId, @NewStatus = N'Visible';     -- the administrator keeps it
+    IF EXISTS (SELECT 1 FROM dbo.SERVICE_PROVIDERS WHERE PROVIDER_ID = @P AND AVG_RATING = 1.0 AND REVIEW_COUNT = 1)
+       AND EXISTS (SELECT 1 FROM dbo.REVIEWS WHERE REVIEW_ID = @RevId AND STATUS = N'Visible' AND FLAG_REASON IS NOT NULL AND FLAGGED_AT IS NOT NULL)
+        INSERT @R (TEST, RESULT) VALUES (@t, N'PASS');
+    ELSE
+        INSERT @R (TEST, RESULT, DETAIL) VALUES (@t, N'FAIL', N'After Keep the review should count again and keep its report.');
+    ROLLBACK TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    INSERT @R (TEST, RESULT, DETAIL) VALUES (@t, N'FAIL', CONCAT(ERROR_NUMBER(), N': ', ERROR_MESSAGE()));
+END CATCH;
+
+------------------------------------------------------------------ 57
+SET @t = N'57 CK_REVIEWS_FLAG: a report needs a reason that is not blank AND its moment (547) (v2.17)';
+BEGIN TRY
+    BEGIN TRANSACTION;
+    SET @RevId = (SELECT TOP 1 REVIEW_ID FROM dbo.REVIEWS ORDER BY REVIEW_ID);
+    IF @RevId IS NULL
+    BEGIN
+        ROLLBACK TRANSACTION;
+        INSERT @R (TEST, RESULT, DETAIL) VALUES (@t, N'PASS', N'No review in this database to try it on (the CHECK is in PART 1).');
+    END
+    ELSE
+    BEGIN
+        SET @n = 0;
+        BEGIN TRY
+            UPDATE dbo.REVIEWS SET FLAG_REASON = N'A reason without a date', FLAGGED_AT = NULL WHERE REVIEW_ID = @RevId;
+        END TRY
+        BEGIN CATCH
+            IF ERROR_NUMBER() = 547 SET @n += 1;
+        END CATCH;
+        BEGIN TRY
+            UPDATE dbo.REVIEWS SET FLAG_REASON = N'    ', FLAGGED_AT = SYSUTCDATETIME() WHERE REVIEW_ID = @RevId;
+        END TRY
+        BEGIN CATCH
+            IF ERROR_NUMBER() = 547 SET @n += 1;
+        END CATCH;
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        INSERT @R (TEST, RESULT, DETAIL) VALUES (@t, IIF(@n = 2, N'PASS', N'FAIL'), CONCAT(@n, N' of 2 incomplete reports were refused.'));
+    END
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    INSERT @R (TEST, RESULT, DETAIL) VALUES (@t, N'FAIL', CONCAT(ERROR_NUMBER(), N': ', ERROR_MESSAGE()));
 END CATCH;
 
 ------------------------------------------------------------------ results

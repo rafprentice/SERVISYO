@@ -64,6 +64,11 @@ public class ServisyoDbContext : DbContext
     /// "Aircon Cleaning" and "aircon cleaning" the same name; the app also counts inner spaces once (ServiceRules).
     public const string ServiceNameIndex = "UX_SERVICES_PROVIDER_CATEGORY_NAME";
 
+    /// CK_REVIEWS_FLAG (database v2.17): a provider's report is all or nothing - a reason (not blank) AND the moment it was
+    /// sent, or neither. The reason stays after an administrator decides (it is the record of the report).
+    public const string ReviewFlagCheck =
+        "([FLAG_REASON] IS NULL AND [FLAGGED_AT] IS NULL) OR ([FLAG_REASON] IS NOT NULL AND [FLAGGED_AT] IS NOT NULL AND LEN(LTRIM([FLAG_REASON])) > 0)";
+
     /// CK_BOOKINGS_COMPLETION (database v2.11): the proof of a finished job is all or nothing, and only on a Completed
     /// booking (with a message that is not blank). A job completed before v2.11 has no proof (all three NULL).
     public const string BookingCompletionCheck =
@@ -342,8 +347,10 @@ public class ServisyoDbContext : DbContext
                 t.HasTrigger("trg_Reviews_Audit");            // database v2.10
                 t.HasCheckConstraint("CK_REVIEWS_RATING", "[RATING] BETWEEN 1 AND 5");
                 t.HasCheckConstraint("CK_REVIEWS_STATUS", "[STATUS] IN ('Visible','Flagged','Removed')");
+                t.HasCheckConstraint("CK_REVIEWS_FLAG", ReviewFlagCheck);                // database v2.17
             });
             e.Property(x => x.Status).HasMaxLength(50);
+            e.Property(x => x.FlagReason).HasMaxLength(ReviewReportRules.MaxReasonLength);   // database v2.17
             e.Property(x => x.CreatedAt).HasDefaultValueSql("SYSUTCDATETIME()");
             e.HasOne(x => x.Booking).WithOne(b => b.Review).HasForeignKey<Review>(x => x.BookingId);
             e.HasIndex(x => x.BookingId).IsUnique();   // one review per booking

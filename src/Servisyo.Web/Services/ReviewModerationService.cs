@@ -75,7 +75,7 @@ public class ReviewModerationService : IReviewModerationService
             .Skip((page - 1) * PageSize).Take(PageSize)
             .Select(r => new
             {
-                r.ReviewId, r.BookingId, r.Rating, r.Comment, r.Status, r.CreatedAt,
+                r.ReviewId, r.BookingId, r.Rating, r.Comment, r.Status, r.CreatedAt, r.FlagReason, r.FlaggedAt,
                 CustomerFirst = r.Booking.Customer.User.FirstName, CustomerLast = r.Booking.Customer.User.LastName,
                 ProviderFirst = r.Booking.Provider.User.FirstName, ProviderLast = r.Booking.Provider.User.LastName
             })
@@ -100,7 +100,9 @@ public class ReviewModerationService : IReviewModerationService
                 CustomerName = $"{r.CustomerFirst} {r.CustomerLast}".Trim(),
                 ProviderName = $"{r.ProviderFirst} {r.ProviderLast}".Trim(),
                 Service = titles.TryGetValue(r.BookingId, out var t) ? t : "Service booking",
-                SubmittedOn = DateOnly.FromDateTime(r.CreatedAt.AddHours(ManilaOffsetHours))     // stored in UTC, shown in Cebu time
+                SubmittedOn = DateOnly.FromDateTime(r.CreatedAt.AddHours(ManilaOffsetHours)),    // stored in UTC, shown in Cebu time
+                FlagReason = r.FlagReason,
+                FlaggedOn = r.FlaggedAt is DateTime f ? DateOnly.FromDateTime(f.AddHours(ManilaOffsetHours)) : null
             }).ToList()
         };
     }

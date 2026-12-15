@@ -63,6 +63,7 @@ builder.Services.AddSingleton<ICompletionPhotoStore>(sp =>
 builder.Services.AddScoped<IProviderOfferingsService, ProviderOfferingsService>();
 builder.Services.AddScoped<IProviderProfileService, ProviderProfileService>();
 builder.Services.AddScoped<IReviewModerationService, ReviewModerationService>();
+builder.Services.AddScoped<IReviewReportService, ReviewReportService>();   // database v2.17: "Report this review"
 builder.Services.AddScoped<IHomePageService, HomePageService>();
 builder.Services.AddScoped<ICustomerDashboardService, CustomerDashboardService>();
 builder.Services.AddScoped<IProviderDashboardService, ProviderDashboardService>();

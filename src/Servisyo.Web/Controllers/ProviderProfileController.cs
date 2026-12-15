@@ -128,6 +128,21 @@ public class ProviderProfileController : Controller
         return View(nameof(Index), page);
     }
 
+    /// database v2.17: "Report this review" - one of the provider's OWN visible reviews, with a reason. The review becomes
+    /// Flagged and waits for an administrator (Admin > Reviews > Flagged), out of the rating meanwhile.
+    [HttpPost("reviews/{reviewId:int}/report")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ReportReview(int reviewId, [FromForm] string? reason, [FromServices] IReviewReportService reports, CancellationToken ct)
+    {
+        if (!TryGetUserId(out var userId)) return Forbid();
+
+        var result = await reports.ReportAsync(userId, reviewId, reason, ct);
+        if (result.Succeeded) await _providerLive.ChangedByUserAsync(userId, ProviderChange.Rating);   // customers see the new rating
+        TempData["Flash"] = result.Message;
+        TempData["FlashKind"] = result.Succeeded ? "ok" : "error";
+        return Redirect(Url.Action(nameof(Index))! + "#pf-rev-title");
+    }
+
     [HttpPost("name-change/{requestId:int}/cancel")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> CancelNameChange(int requestId, CancellationToken ct)

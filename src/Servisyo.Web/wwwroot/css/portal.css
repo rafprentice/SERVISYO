@@ -731,6 +731,12 @@ a.sv-act { display: inline-block; text-decoration: none; }
 .sv-pf__rate { display: flex; align-items: center; gap: 8px; font-size: .8125rem; }
 .sv-pf__quote { margin: 0; font-size: .75rem; line-height: 1.5; color: var(--color-text-muted); overflow-wrap: anywhere; white-space: pre-line; }
 .sv-pf__by { font-size: .625rem; color: #94A3B8; }
+/* database v2.17: "Report this review" (provider's My Profile) */
+.sv-pf__report { margin-top: 6px; padding: 0; border: 0; background: none; color: #B42318; font-size: .6875rem; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.sv-pf__report:hover, .sv-pf__report:focus-visible { color: #7A271A; }
+.sv-pf__reported { margin: 6px 0 0; text-align: center; font-size: .6875rem; font-weight: 600; color: #475569; }
+.sv-pf__reported.is-waiting { color: #B54708; }
+#pf-report-dialog textarea { width: 100%; resize: vertical; }
 
 @media (max-width: 520px) {
     .sv-pf__head { flex-direction: column; }
@@ -1502,3 +1508,8 @@ a.sv-act { display: inline-block; text-decoration: none; }
 .sv-areg .sv-alert ul { margin: 0; padding: 0; list-style: none; }
 .sv-areg__buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .sv-areg__form[data-busy] button[type="submit"] { opacity: .6; pointer-events: none; }
+
+/* database v2.17: the provider's reason on Admin > Reviews */
+.sv-review__report { margin: 8px 0 4px; padding: 8px 10px; border-left: 3px solid #F79009; border-radius: 6px; background: #FFFAEB; font-size: .75rem; color: #7A2E0E; }
+.sv-review__report strong { display: block; margin-bottom: 2px; font-weight: 600; }
+.sv-review__report p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }

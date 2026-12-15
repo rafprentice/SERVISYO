@@ -35,7 +35,7 @@ cd servisyo
 The connection string is in `src/Servisyo.Web/appsettings.Development.json` and points to LocalDB:
 `Server=(localdb)\MSSQLLocalDB;Database=SERVISYO;Trusted_Connection=True`.
 This command creates the `SERVISYO` database with every table, CHECK rule, function, view, stored procedure and
-trigger (all EF Core migrations, up to database v2.16):
+trigger (all EF Core migrations, up to database v2.17):
 
 ```powershell
 dotnet ef database update --project src/Servisyo.Web
@@ -96,5 +96,5 @@ User-secrets stay on your own computer; they are never part of the repository.
 
 ## Running the database self-test (optional)
 
-`docs/sql/DatabaseDesign-v2.sql` ends with a self-test (55 tests, every one rolled back). Run it in SSMS on a
-**copy** of the database, after step 3; the Messages tab should say *all 55 tests passed*.
+`docs/sql/DatabaseDesign-v2.sql` ends with a self-test (57 tests, every one rolled back). Run it in SSMS on a
+**copy** of the database, after step 3; the Messages tab should say *all 57 tests passed*.

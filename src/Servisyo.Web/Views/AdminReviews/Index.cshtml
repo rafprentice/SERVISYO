@@ -80,6 +80,15 @@ else
                     <p class="sv-review__text">@r.Comment</p>
                 }
 
+                @* database v2.17: why the provider reported it *@
+                @if (r.FlagReason is not null)
+                {
+                    <div class="sv-review__report">
+                        <strong>Reported by @r.ProviderName@(r.FlaggedOn is DateOnly fo ? " on " + fo.ToString("MMM d, yyyy", inv) : "")</strong>
+                        <p>@r.FlagReason</p>
+                    </div>
+                }
+
                 <div class="sv-review__foot">
                     <span class="sv-review__date">Submitted @r.SubmittedOn.ToString("MMM d, yyyy", inv)</span>
                     <div class="sv-table__acts">

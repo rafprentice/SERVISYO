@@ -90,6 +90,18 @@
         .legend { margin: 6px 0 0; color: var(--muted); font-size: 11px; }
         .legend .sw { display: inline-block; width: 14px; height: 10px; margin: 0 1px -1px; border: 1px solid #D1D5DB; border-radius: 2px; }
         .matrix-block { break-inside: avoid; page-break-inside: avoid; }
+        /* Summary: bookings by status as a donut (one fixed colour per status) with a labelled legend */
+        .donut-wrap { display: flex; align-items: center; gap: 22px; margin: 0 0 8px; break-inside: avoid; page-break-inside: avoid; }
+        .donut { flex: 0 0 auto; width: 150px; height: 150px; }
+        .donut text { font: 600 22px Inter, "Segoe UI", Arial, sans-serif; fill: var(--ink); }
+        .donut text.small { font-size: 11px; font-weight: 500; fill: var(--muted); }
+        .donut-legend { list-style: none; margin: 0; padding: 0; font-size: 12.5px; flex: 1 1 auto; }
+        .donut-legend li { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+        .donut-legend li:last-child { border-bottom: 0; }
+        .donut-legend .sw { width: 11px; height: 11px; border-radius: 3px; flex: 0 0 auto; }
+        .donut-legend .nm { flex: 1 1 auto; color: var(--ink); }
+        .donut-legend .ct { font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; }
+        .donut-legend .pc { font-variant-numeric: tabular-nums; color: var(--muted); width: 52px; text-align: right; }
         table { width: 100%; border-collapse: collapse; }
         th, td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
         th { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; background: #F9FAFB; }
@@ -337,6 +349,58 @@
             </table>
         }
 
+        // Bookings by status as a donut: one slice per status that has bookings, in the fixed status order and colours
+        // (categorical palette, checked for colour-blind separation), 2px white gaps between slices, the total in the
+        // middle, and a legend with every name, count and share - so nothing depends on colour alone.
+        void StatusDonut()
+        {
+            var colours = new Dictionary<string, string>
+            {
+                [BookingStatuses.Pending] = "#257de0", [BookingStatuses.Accepted] = "#f47230", [BookingStatuses.InProgress] = "#00b894",
+                [BookingStatuses.Completed] = "#f2a600", [BookingStatuses.Cancelled] = "#ee7fac", [BookingStatuses.Rejected] = "#008a17"
+            };
+            var slices = Model.ByStatus.Where(s => s.Count > 0).ToList();
+            var total = slices.Sum(s => s.Count);
+            if (total == 0)
+            {
+                <p class="empty">No bookings in @Model.MonthLabel, so there is nothing to chart.</p>
+                return;
+            }
+            const double R = 74, Stroke = 30, Gap = 2;
+            var circumference = 2 * Math.PI * R;
+            string F(double v) => v.ToString("0.###", inv);
+            string Share(int count) => (count * 100m / total).ToString("0.#", inv) + "%";
+            var aria = "Bookings by status: " + string.Join("; ", slices.Select(s => $"{s.Status} {s.Count} ({Share(s.Count)})"));
+            Microsoft.AspNetCore.Html.IHtmlContent Text(double y, string content, string? css = null) =>
+                Html.Raw($"<text{(css is null ? "" : $" class=\"{css}\"")} x=\"100\" y=\"{F(y)}\" text-anchor=\"middle\">{System.Net.WebUtility.HtmlEncode(content)}</text>");
+
+            <div class="donut-wrap">
+                <svg class="donut" viewBox="0 0 200 200" role="img" aria-label="@aria">
+                    <circle cx="100" cy="100" r="@R" fill="none" stroke="#F3F4F6" stroke-width="@Stroke" />
+                    @{
+                        double start = 0;
+                        foreach (var s in slices)
+                        {
+                            var length = circumference * s.Count / total;
+                            var dash = slices.Count > 1 ? Math.Max(length - Gap, 0.5) : length;
+                            <circle cx="100" cy="100" r="@R" fill="none" stroke="@colours[s.Status]" stroke-width="@Stroke"
+                                    stroke-dasharray="@F(dash) @F(circumference - dash)" stroke-dashoffset="@F(-start)"
+                                    transform="rotate(-90 100 100)"><title>@s.Status: @N(s.Count) (@Share(s.Count))</title></circle>
+                            start += length;
+                        }
+                    }
+                    @Text(104, N(total))
+                    @Text(122, total == 1 ? "booking" : "bookings", "small")
+                </svg>
+                <ul class="donut-legend">
+                    @foreach (var s in slices)
+                    {
+                        <li><span class="sw" style="background:@colours[s.Status]"></span><span class="nm">@s.Status</span><span class="ct">@N(s.Count)</span><span class="pc">@Share(s.Count)</span></li>
+                    }
+                </ul>
+            </div>
+        }
+
         void SummaryPart()
         {
             <!-- ============ Summary: totals only ============ -->
@@ -387,6 +451,9 @@
                     </table>
                 </section>
             </div>
+
+            <h2>Bookings by Status</h2>
+            StatusDonut();
         }
 
         void DetailsPart()

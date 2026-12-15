@@ -285,7 +285,7 @@ public class ProviderProfileServiceTests
     }
 
     [Fact]
-    public async Task Reviews_AreTheLatestVisibleOnesOfThisProvider_NewestFirst_AtMostThree()
+    public async Task Reviews_AreTheLatestVisibleOrReportedOnesOfThisProvider_NewestFirst()
     {
         var (svc, db) = Create();
         var mine = await AddProviderAsync(db);
@@ -301,10 +301,11 @@ public class ProviderProfileServiceTests
 
         var reviews = (await svc.GetAsync(mine.UserId)).Page!.Reviews;
 
-        Assert.Equal(new[] { "Newest", "Second newest", "Third newest" }, reviews.Select(r => r.Comment));
-        Assert.Equal("Elena Cruz", reviews[0].Author);
-        Assert.Equal((byte)4, reviews[0].Rating);
-        Assert.Equal(new DateOnly(2026, 9, 13), reviews[0].Date);          // 6 pm UTC on the 12th is already the 13th in Cebu
+        // database v2.17: a Flagged review stays in the provider's own list (marked); a hidden one does not; up to 10 are shown
+        Assert.Equal(new[] { "Flagged", "Newest", "Second newest", "Third newest", "Oldest" }, reviews.Select(r => r.Comment));
+        Assert.Equal("Elena Cruz", reviews[1].Author);
+        Assert.Equal((byte)4, reviews[1].Rating);
+        Assert.Equal(new DateOnly(2026, 9, 13), reviews[1].Date);          // 6 pm UTC on the 12th is already the 13th in Cebu
     }
 
     [Fact]

@@ -27,7 +27,8 @@
                           have the same service name twice in one category; (INFO) older prices below the base fee stay
      v2.15 AdminAccounts  the new ADMIN_ACTIONS FOREIGN KEY and index names must be free; (INFO) the administrators you
                           have (only an active administrator can register another one)
-     v2.16 ServicePriceLimit  (INFO) services priced above 100,000 keep their price; a new or changed one is at most 100,000 */
+     v2.16 ServicePriceLimit  (INFO) services priced above 100,000 keep their price; a new or changed one is at most 100,000
+     v2.17 ReviewReports  the new REVIEWS column and CHECK names must be free; (INFO) reviews already Flagged */
 SET NOCOUNT ON;
 DECLARE @out TABLE (SEQ INT IDENTITY(1, 1) PRIMARY KEY, KIND NVARCHAR(4) NOT NULL, LINE NVARCHAR(1000) NOT NULL);
 
@@ -284,6 +285,26 @@ BEGIN
 
     INSERT @out (KIND, LINE)
     VALUES (N'INFO', N'v2.16: only usp_AddService changes (a price is at most 100,000); no table or column changes.');
+END
+
+-- ------------------------------------------------------------------ v2.17 ReviewReports
+IF NOT EXISTS (SELECT 1 FROM dbo.__EFMigrationsHistory WHERE MigrationId LIKE N'%[_]ReviewReports')
+BEGIN
+    INSERT @out (KIND, LINE)
+    SELECT N'FIX', CONCAT(N'v2.17: the name ', x.NAME, N' is already used in this database. Send this line to Claude.')
+    FROM (SELECT N'REVIEWS.' + c.name AS NAME FROM sys.columns c
+          WHERE c.object_id = OBJECT_ID(N'dbo.REVIEWS') AND c.name IN (N'FLAG_REASON', N'FLAGGED_AT')
+          UNION ALL
+          SELECT o.name FROM sys.objects o WHERE o.name = N'CK_REVIEWS_FLAG') x;
+
+    INSERT @out (KIND, LINE)
+    SELECT N'INFO', CONCAT(N'v2.17: ', COUNT(*), N' review(s) are already Flagged. They stay as they are, with no reason (only new reports have one).')
+    FROM dbo.REVIEWS
+    WHERE STATUS = N'Flagged'
+    HAVING COUNT(*) > 0;
+
+    INSERT @out (KIND, LINE)
+    VALUES (N'INFO', N'v2.17: REVIEWS gets two empty columns FLAG_REASON and FLAGGED_AT and the CHECK CK_REVIEWS_FLAG (a provider''s report of a review).');
 END
 
 -- ------------------------------------------------------------------ the report

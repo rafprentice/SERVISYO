@@ -920,6 +920,15 @@ namespace Servisyo.Web.Migrations
                         .HasColumnName("CREATED_AT")
                         .HasDefaultValueSql("SYSUTCDATETIME()");
 
+                    b.Property<string>("FlagReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("FLAG_REASON");
+
+                    b.Property<DateTime?>("FlaggedAt")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("FLAGGED_AT");
+
                     b.Property<byte>("Rating")
                         .HasColumnType("tinyint")
                         .HasColumnName("RATING");
@@ -940,6 +949,8 @@ namespace Servisyo.Web.Migrations
                             t.HasTrigger("trg_Reviews_Audit");
 
                             t.HasTrigger("trg_Reviews_RatingSync");
+
+                            t.HasCheckConstraint("CK_REVIEWS_FLAG", "([FLAG_REASON] IS NULL AND [FLAGGED_AT] IS NULL) OR ([FLAG_REASON] IS NOT NULL AND [FLAGGED_AT] IS NOT NULL AND LEN(LTRIM([FLAG_REASON])) > 0)");
 
                             t.HasCheckConstraint("CK_REVIEWS_RATING", "[RATING] BETWEEN 1 AND 5");
 

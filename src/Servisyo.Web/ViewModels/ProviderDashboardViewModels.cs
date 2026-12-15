@@ -89,6 +89,15 @@ public class ScheduleItemViewModel
 
 public class ReviewItemViewModel
 {
+    public int ReviewId { get; set; }
+    public string Status { get; set; } = ReviewStatuses.Visible;
+    public DateTime? FlaggedAt { get; set; }                      // database v2.17: when the provider reported it (UTC)
+    /// "Report this review" is offered for a visible review that was never reported (one report per review).
+    public bool CanReport => Status == ReviewStatuses.Visible && FlaggedAt is null;
+    /// What the provider sees after reporting it.
+    public string? ReportNote => FlaggedAt is null ? null
+        : Status == ReviewStatuses.Flagged ? "Reported · waiting for an administrator (not counted in your rating meanwhile)"
+        : "Reported · an administrator decided to keep this review";
     public byte Rating { get; set; }
     public string Comment { get; set; } = string.Empty;
     public string Author { get; set; } = string.Empty;

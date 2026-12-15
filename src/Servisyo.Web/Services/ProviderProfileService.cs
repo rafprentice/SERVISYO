@@ -26,7 +26,7 @@ public interface IProviderProfileService
 
 public class ProviderProfileService : IProviderProfileService
 {
-    private const int ReviewsShown = 3;
+    private const int ReviewsShown = 10;     // the newest 10 (was 3), so an older review can be reported too
     private const int ManilaOffsetHours = 8;          // the Philippines has no daylight saving
 
     private const string EmailTaken = "That email address is already used by another account.";
@@ -89,11 +89,13 @@ public class ProviderProfileService : IProviderProfileService
             !string.IsNullOrWhiteSpace(p.PhoneNumber));
 
         var reviewRows = await _db.Reviews.AsNoTracking()
-            .Where(r => r.Status == ReviewStatuses.Visible && r.Booking.ProviderId == p.ProviderId)
+            // database v2.17: the provider also sees the reviews THEY reported (Flagged), marked as such; hidden ones are not shown
+            .Where(r => (r.Status == ReviewStatuses.Visible || r.Status == ReviewStatuses.Flagged) && r.Booking.ProviderId == p.ProviderId)
             .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.ReviewId)
             .Take(ReviewsShown)
             .Select(r => new
             {
+                r.ReviewId, r.Status, r.FlaggedAt,
                 r.Rating, r.Comment, r.CreatedAt,
                 First = r.Booking.Customer.User.FirstName,
                 Last = r.Booking.Customer.User.LastName
@@ -138,6 +140,9 @@ public class ProviderProfileService : IProviderProfileService
             ServiceNames = serviceNames,
             Reviews = reviewRows.Select(r => new ReviewItemViewModel
             {
+                ReviewId = r.ReviewId,
+                Status = r.Status,
+                FlaggedAt = r.FlaggedAt,
                 Rating = r.Rating,
                 Comment = r.Comment ?? string.Empty,
                 Author = $"{r.First} {r.Last}".Trim(),
